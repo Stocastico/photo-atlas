@@ -435,9 +435,10 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
 
     @app.post("/api/photos/delete")
     def api_delete_photos(payload: DeleteRequest):
-        # Hard delete: removes the catalog rows *and* the source files + derivatives
-        # from disk (irreversible). Behind the same-origin write guard; the UI gates
-        # it behind an explicit confirm, separate from the reversible "hide" action.
+        # Removes the catalog rows and derivatives and moves the source files to the
+        # library's trash (`photo-atlas restore` / `empty-trash`). Behind the
+        # same-origin write guard; the UI gates it behind an explicit confirm,
+        # separate from the reversible "hide" action.
         # ``indexer.delete_photos`` opens its own connection (it also sweeps files).
         from . import indexer
 

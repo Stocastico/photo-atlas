@@ -97,12 +97,7 @@ def _cmd_index(args) -> int:
     if stats.faces:
         print("Tip: run `photo-atlas cluster` then name people in the web UI.")
     if getattr(args, "prune", False):
-        result = prune_library(config)
-        print(
-            f"Pruned {result['removed']} photo(s) whose files are gone "
-            f"({result['kept']} still present); swept {result['orphans']} "
-            "orphaned derivative file(s)."
-        )
+        _prune_and_report(config)
     return 0
 
 
@@ -114,14 +109,24 @@ def _cmd_cluster(args) -> int:
     return 0
 
 
-def _cmd_prune(args) -> int:
-    config = _config(args)
-    result = prune_library(config)
+def _prune_and_report(config: AtlasConfig, *, force: bool = False) -> None:
+    result = prune_library(config, force=force)
     print(
         f"Pruned {result['removed']} photo(s) whose files are gone "
         f"({result['kept']} still present); swept {result['orphans']} "
         "orphaned derivative file(s)."
     )
+    if result["offline"]:
+        print(
+            f"Kept {result['offline']} photo(s) whose files can't be found: their disk looks "
+            "disconnected. Reconnect it, or run `photo-atlas prune --force` if they are "
+            "really gone (this also drops their names and stars)."
+        )
+
+
+def _cmd_prune(args) -> int:
+    config = _config(args)
+    _prune_and_report(config, force=args.force)
     return 0
 
 
@@ -502,6 +507,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_cluster.set_defaults(func=_cmd_cluster)
 
     p_prune = sub.add_parser("prune", help="Remove catalog entries for deleted files")
+    p_prune.add_argument(
+        "--force", action="store_true",
+        help="Also drop photos whose disk looks disconnected, or when most files are missing",
+    )
     p_prune.set_defaults(func=_cmd_prune)
 
     p_trash = sub.add_parser(
