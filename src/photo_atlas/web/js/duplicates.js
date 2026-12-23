@@ -19,11 +19,12 @@ async function dupAction(section, action) {
       `Delete ${ids.length} file${ids.length === 1 ? "" : "s"} from the library? `
       + "Originals are moved to the Photo Atlas trash (empty it with `photo-atlas empty-trash`).");
     if (!ok) return;
-    await api("/api/photos/delete", {
+    const result = await api("/api/photos/delete", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ids }),
     });
-    toast(`Moved ${ids.length} file${ids.length === 1 ? "" : "s"} to trash.`);
+    toast(`Moved ${result.files} file${result.files === 1 ? "" : "s"} to trash.`
+      + (result.failed ? ` ${result.failed} could not be moved and stayed in the library.` : ""));
   } else {
     await api("/api/photos/bulk", {
       method: "POST", headers: { "Content-Type": "application/json" },

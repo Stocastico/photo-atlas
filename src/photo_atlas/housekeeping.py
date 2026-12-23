@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import cast
 
 import numpy as np
@@ -71,7 +71,26 @@ def sweep_orphan_derivatives(config: AtlasConfig) -> int:
     return removed
 
 
-def prune_library(config: AtlasConfig) -> dict[str, int]:
+#: Below this many missing files, ``prune`` trusts that they were really deleted.
+_MASS_MISSING_MIN = 20
+
+
+def volume_root(path: str) -> Path | None:
+    """The mount point a path lives under (external disk, network share), else ``None``."""
+
+    if sys.platform == "win32":
+        anchor = PureWindowsPath(path).anchor
+        return Path(anchor) if anchor else None
+    parts = Path(path).parts
+    for prefix, depth in (
+        (("/", "Volumes"), 3), (("/", "mnt"), 3), (("/", "media"), 4), (("/", "run", "media"), 5),
+    ):
+        if parts[: len(prefix)] == prefix and len(parts) > depth:
+            return Path(*parts[:depth])
+    return None
+
+
+def prune_library(config: AtlasConfig, *, force: bool = False) -> dict[str, int]:
     """Reconcile the catalog with the filesystem (rows *and* derivative files).
 
     Indexing only ever adds or updates rows, so moved/deleted photos linger as
@@ -79,20 +98,34 @@ def prune_library(config: AtlasConfig) -> dict[str, int]:
     missing source file (its faces cascade away) plus that row's thumbnail and
     face crops, then sweeps any remaining orphaned derivative files
     (:func:`sweep_orphan_derivatives`) — e.g. preview/retina variants of the
-    removed photos, or files stranded by an interrupted index. Returns
-    ``{removed, kept, orphans}``.
+    removed photos, or files stranded by an interrupted index.
+
+    A disconnected disk looks exactly like "everything was deleted", and dropping the
+    rows would lose every name, star and embedding. So photos whose volume isn't
+    mounted, and *all* missing photos when they are more than half of the catalog, are
+    left alone and counted as ``offline``; ``force`` removes them anyway. Returns
+    ``{removed, kept, offline, orphans}``.
     """
 
     import shutil
 
     conn = db.connect(config.db_path)
-    removed = kept = 0
+    removed = offline = 0
     try:
         rows = conn.execute("SELECT id, path, thumb_path FROM photos").fetchall()
-        for row in rows:
-            if Path(row["path"]).exists():
-                kept += 1
-                continue
+        missing = [row for row in rows if not Path(row["path"]).exists()]
+        kept = len(rows) - len(missing)
+        if not force:
+            gone = missing
+            if len(missing) >= _MASS_MISSING_MIN and len(missing) > len(rows) / 2:
+                gone = []
+            else:
+                roots = {r["id"]: volume_root(r["path"]) for r in missing}
+                unmounted = {root for root in set(roots.values()) if root and not root.exists()}
+                gone = [r for r in missing if roots[r["id"]] not in unmounted]
+            offline = len(missing) - len(gone)
+            missing = gone
+        for row in missing:
             if row["thumb_path"]:
                 unlink_quietly(Path(row["thumb_path"]))
             crop_dir = config.faces_dir / str(row["id"])
@@ -106,8 +139,7 @@ def prune_library(config: AtlasConfig) -> dict[str, int]:
     # Now that dead rows are gone, reclaim any derivative files they (or a crash)
     # left without an owning row.
     orphans = sweep_orphan_derivatives(config)
-    return {"removed": removed, "kept": kept, "orphans": orphans}
-
+    return {"removed": removed, "kept": kept, "offline": offline, "orphans": orphans}
 
 
 def _move_to_trash(config: AtlasConfig, photo_id: int, src: Path) -> None:
@@ -187,9 +219,10 @@ def delete_photos(config: AtlasConfig, ids: list[int]) -> dict[str, int]:
     until ``empty-trash``; ``manifest.jsonl`` records the original path), removes the
     photo's thumbnail and face-crop directory, then the catalog row (faces cascade); a
     final sweep reclaims any remaining content-addressed derivatives (preview /
-    retina variants, video posters) the deleted rows owned. Returns
-    ``{rows, files, orphans}`` — rows removed from the catalog, source files
-    unlinked from disk, and orphaned derivative files swept.
+    retina variants, video posters) the deleted rows owned. A photo whose file can't be
+    moved (read-only disk, file in use) keeps its row. Returns
+    ``{rows, files, failed, orphans}`` — rows removed from the catalog, source files
+    moved to the trash, files that couldn't be moved, and orphaned derivatives swept.
     """
 
     import shutil
@@ -197,6 +230,7 @@ def delete_photos(config: AtlasConfig, ids: list[int]) -> dict[str, int]:
     clean = [int(i) for i in ids]
     conn = db.connect(config.db_path)
     files_removed = 0
+    failed: set[int] = set()
     try:
         if clean:
             placeholders = ", ".join(["?"] * len(clean))
@@ -212,16 +246,18 @@ def delete_photos(config: AtlasConfig, ids: list[int]) -> dict[str, int]:
                         files_removed += 1
                     except OSError as exc:  # surface, don't crash the whole batch
                         print(f"warning: could not trash {src}: {exc}", file=sys.stderr)
+                        failed.add(row["id"])
+                        continue
                 if row["thumb_path"]:
                     unlink_quietly(Path(row["thumb_path"]))
                 crop_dir = config.faces_dir / str(row["id"])
                 if crop_dir.exists():
                     shutil.rmtree(crop_dir, ignore_errors=True)
-        removed = db.delete_photos(conn, clean)
+        removed = db.delete_photos(conn, [i for i in clean if i not in failed])
     finally:
         conn.close()
     orphans = sweep_orphan_derivatives(config)
-    return {"rows": removed, "files": files_removed, "orphans": orphans}
+    return {"rows": removed, "files": files_removed, "failed": len(failed), "orphans": orphans}
 
 
 def export_photos(config: AtlasConfig, ids: list[int], dest: Path | str) -> dict[str, int]:
