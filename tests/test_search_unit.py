@@ -69,7 +69,7 @@ def test_where_camera_is_exact_in():
 def test_where_q_escapes_wildcards_and_sets_escape_clause():
     where, params = _where({"q": "a_b%c"})
     assert "ESCAPE '\\'" in where
-    assert params == ["%a\\_b\\%c%"] * 7
+    assert params == ["%a\\_b\\%c%"]
 
 
 def test_where_date_bounds_and_has_faces():
@@ -86,8 +86,8 @@ def test_where_q_spans_all_text_columns():
     where, params = _where({"q": "barca"})
     for col in ("filename", "place_city", "place_country", "place_label",
                 "folder_place", "camera_make", "camera_model"):
-        assert f"p.{col} LIKE ?" in where
-    assert params == ["%barca%"] * 7
+        assert f"p.{col}" in where
+    assert params == ["%barca%"]
 
 
 def test_where_combines_across_facets_with_and():

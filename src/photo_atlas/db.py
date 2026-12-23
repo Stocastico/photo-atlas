@@ -20,6 +20,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .textutil import fold
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS photos (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -336,6 +338,7 @@ def connect(db_path: Path, *, ensure_schema: bool = True) -> sqlite3.Connection:
     # never shared concurrently.
     conn = sqlite3.connect(str(db_path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.create_function("fold", 1, fold, deterministic=True)
     conn.execute("PRAGMA foreign_keys = ON")
     # WAL lets a reader (the web UI) and a writer (a concurrent `index` run)
     # coexist without "database is locked"; busy_timeout retries briefly instead

@@ -69,10 +69,11 @@ SCENE_TOKENIZER_URL = f"{_SCENE_BASE}/tokenizer.json"
 
 #: Expected SHA-256 per downloaded file (the Hugging Face LFS object ids), checked
 #: right after download so a truncated, tampered or silently-changed model is
-#: rejected instead of cached. YuNet/SFace come from the OpenCV Zoo's moving
-#: ``main`` branch and are not pinned here (add their digests when you can fetch
-#: them); an unpinned model is only size-checked.
+#: rejected instead of cached. SFace's digest is the one of the same file in OpenCV's
+#: own Hugging Face repo (opencv/face_recognition_sface). YuNet's 2026may revision is
+#: only in the OpenCV Zoo and is not pinned yet: an unpinned model is only size-checked.
 MODEL_SHA256: dict[str, str] = {
+    SFACE_NAME: "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
     ARCFACE_NAME: "4ab1d6435d639628a6f3e5008dd4f929edf4c4124b1a7169e1048f9fef534cdf",
     SCENE_NAME: "f2eb8ccfa3dc0b3761d9ea9a39554fe0f2be71b247ad7f68a80720ec88895650",
     SCENE_TEXT_NAME: "6f59b39d880c413042314b79302b74d0dd93b273caf8fbfdb1eb2df61a7fefd4",

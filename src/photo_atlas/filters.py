@@ -29,7 +29,7 @@ from typing import Any
 
 from . import db
 from .classify import SCENE_LABELS as _SCENE_LABELS
-from .textutil import nfc
+from .textutil import fold
 
 # Columns returned for grid/list rows: every photo column except the
 # ``scene_scores`` JSON blob, which only the single-photo detail view uses.
@@ -59,6 +59,13 @@ def _as_list(value: Any) -> list[Any]:
     if value == "":
         return []
     return [value]
+
+
+#: Columns the plain-text search box looks into.
+_TEXT_COLUMNS = (
+    "filename", "place_city", "place_country", "place_label",
+    "folder_place", "camera_make", "camera_model",
+)
 
 
 def _like_escape(term: str) -> str:
@@ -212,14 +219,11 @@ def _where(filters: dict[str, Any]) -> tuple[str, list[Any]]:
     if kinds:
         clauses.append("(" + " OR ".join(kinds) + ")")
     if filters.get("q"):
-        like = f"%{_like_escape(nfc(str(filters['q'])))}%"
-        clauses.append(
-            "(p.filename LIKE ? ESCAPE '\\' OR p.place_city LIKE ? ESCAPE '\\' "
-            "OR p.place_country LIKE ? ESCAPE '\\' OR p.place_label LIKE ? ESCAPE '\\' "
-            "OR p.folder_place LIKE ? ESCAPE '\\' OR p.camera_make LIKE ? ESCAPE '\\' "
-            "OR p.camera_model LIKE ? ESCAPE '\\')"
-        )
-        params.extend([like] * 7)
+        # One ``fold`` call per row over the joined fields; the newline between them
+        # keeps a match from spanning two fields.
+        text = " || char(10) || ".join(f"ifnull(p.{c}, '')" for c in _TEXT_COLUMNS)
+        clauses.append(f"fold({text}) LIKE ? ESCAPE '\\'")
+        params.append(f"%{_like_escape(fold(str(filters['q'])))}%")
 
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     return where, params
