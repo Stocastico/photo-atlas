@@ -3,7 +3,7 @@
 Across a 15-year library, phones/cameras/messaging apps stamp the capture date
 into the filename in many shapes, and EXIF is often missing on edited, exported
 or messaging-app copies. These patterns were derived from the real collection
-(see the format survey in TODO.md / CLAUDE.md), so the registry is driven by
+(see the format survey in docs/archive/backlog-2026.md), so the registry is driven by
 what's actually present rather than guesswork. Bare counters (``IMG_7133``,
 ``DSC_0191``), plain sequence numbers and resolutions must never be mistaken for
 dates.

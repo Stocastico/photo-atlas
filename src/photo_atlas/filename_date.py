@@ -3,7 +3,7 @@
 Phones, cameras and messaging apps stamp the capture moment into the filename in
 many shapes, and EXIF is frequently stripped on edited / exported / messaging-app
 copies. The patterns below were derived from a real 15-year library (the format
-survey in ``TODO.md``): Android (``IMG_YYYYMMDD_HHMMSS``), iOS exports
+survey in ``docs/archive/backlog-2026.md``): Android (``IMG_YYYYMMDD_HHMMSS``), iOS exports
 (``YYYYMMDD_HHMMSSmmm_iOS``), Windows Phone (``WP_YYYYMMDD_HH_MM_SS_*``),
 WhatsApp (``IMG-YYYYMMDD-WAnnnn``), the ``YYYY-MM-DD HH.MM.SS`` form, the bare
 compact ``YYYYMMDD_HHMMSS``, and Italian-language text dates

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Photo Atlas — SessionStart hook for Claude Code on the web.
-# Installs the project (with dev/test deps) so tests and tooling work.
+# Photo Atlas: SessionStart hook for Claude Code on the web.
+# Installs the project and its dev tools (pytest, ruff, mypy) into .venv with uv.
 set -euo pipefail
 
 # Only run in the remote (web) environment; local setups manage their own venv.
@@ -10,14 +10,10 @@ fi
 
 cd "$CLAUDE_PROJECT_DIR"
 
-# Editable install pulls in runtime deps (Pillow, numpy, scikit-learn,
-# opencv-python-headless, FastAPI, uvicorn, pydantic) plus the [dev] extra
-# (pytest, httpx). `pip install -e` is idempotent and benefits from the
-# container's cached state on subsequent runs.
-python3 -m pip install --quiet --root-user-action=ignore -e '.[dev]'
+command -v uv >/dev/null || python3 -m pip install --quiet --root-user-action=ignore uv
+uv sync --quiet
 
-# pytest already sets pythonpath=["src"], but export it too so ad-hoc
-# `python -m ...` invocations resolve the package without reinstalling.
-echo 'export PYTHONPATH="${CLAUDE_PROJECT_DIR}/src:${PYTHONPATH:-}"' >> "$CLAUDE_ENV_FILE"
+# Plain `python` / `pytest` / `ruff` resolve to the project's environment too.
+echo "export PATH=\"$CLAUDE_PROJECT_DIR/.venv/bin:\$PATH\"" >> "$CLAUDE_ENV_FILE"
 
 echo "Photo Atlas environment ready."

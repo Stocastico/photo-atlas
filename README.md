@@ -176,7 +176,8 @@ tab. Useful flags:
   per face) so **semantic search** and **grounding** work. Already indexed? Backfill
   later without re-detecting faces: `photo-atlas embed`.
 - `--prune` — after indexing, drop rows for deleted/moved files and sweep orphaned
-  thumbnail/preview/crop files (otherwise run `photo-atlas prune` on demand).
+  thumbnail/preview/crop files (otherwise run `photo-atlas prune` on demand). Photos on a disk that
+  looks disconnected are kept; `photo-atlas prune --force` drops them too.
 - `--recompute` — re-index already-known photos (refreshes detection/embeddings;
   **manual face names are preserved**).
 - `--faces {auto,arcface,yunet,sface,dlib,synthetic,none}` — face backend
@@ -226,7 +227,8 @@ filter sidebar on the left and seven tabs across the top.
   GPS jumps), each labelled by place with a "Browse all →" into the grid.
 - **Duplicates** — near-identical shots grouped into bursts. Each set pre-keeps a
   best-of-N cover (★) and selects the rest for **Hide** (reversible) or **Delete**
-  (irreversible, removes files from disk behind a confirm).
+  (behind a confirm: moves the originals to the library's trash; `photo-atlas restore` puts
+  them back, `photo-atlas empty-trash` deletes them for good).
 - **Map** — an interactive Leaflet map of your geotagged photos, respecting the
   active filters. Click a point to open the photo.
 - **People** — one card per named person, with inline **Rename**, **Merge** (fold one
@@ -333,7 +335,7 @@ photo-atlas calibrate-faces         # suggest face-match thresholds from people 
 photo-atlas eval-faces / eval-search / eval-init-queries   # compare models on your library (MODELS.md)
 photo-atlas empty-trash             # permanently delete files removed via the web UI
 photo-atlas restore [IDS…]          # put trashed originals back (never overwrites)
-photo-atlas prune                   # drop dead rows + sweep orphaned derivatives
+photo-atlas prune [--force]         # drop dead rows + sweep orphaned derivatives (keeps photos on a disconnected disk)
 photo-atlas export-labels [--dest]  # write names to portable XMP sidecars
 photo-atlas stats                   # catalog summary + date-source provenance
 photo-atlas demo                    # generate + index a synthetic library
@@ -362,7 +364,7 @@ Global `--home DIR` (or `PHOTO_ATLAS_HOME`) selects the library directory
 | `GET /api/exif/{id}` | on-demand capture settings for the lightbox info panel |
 | `GET /api/image\|preview\|thumb/{id}`, `GET /api/face/{id}` | media (preview = bounded lightbox derivative; `thumb?size=` for retina) |
 | `PUT /api/photos/{id}/favorite`, `POST /api/photos/bulk` | star a photo · bulk favorite/hide a selection |
-| `POST /api/photos/export`, `POST /api/photos/delete` | copy a selection's originals · hard-delete (rows + files) |
+| `POST /api/photos/export`, `POST /api/photos/delete` | copy a selection's originals · delete (rows removed, originals moved to the trash) |
 | `GET/POST /api/albums`, `DELETE /api/albums/{id}` | smart albums (saved searches) |
 | `GET /api/persons`, `PATCH/DELETE /api/persons/{id}` | manage people |
 | `GET /api/persons/{id}/faces`, `PUT .../cover`, `POST .../merge` | cover picker · merge two people |
@@ -422,7 +424,7 @@ recognition/clustering thresholds, trip & duplicate parameters, `semantic_top_k`
 
 To swap in a different scene/semantic encoder, rebuild the bundled label matrix with
 `scripts/build_scene_embeddings.py --model <hf-repo>` and point the env vars at the
-matching ONNX (see [`MODELS.md`](MODELS.md) and [`SIGLIP2_MIGRATION.md`](SIGLIP2_MIGRATION.md)).
+matching ONNX (see [`MODELS.md`](MODELS.md) and [the archived SigLIP 2 migration notes](docs/archive/SIGLIP2_MIGRATION.md)).
 
 ---
 
@@ -432,12 +434,11 @@ matching ONNX (see [`MODELS.md`](MODELS.md) and [`SIGLIP2_MIGRATION.md`](SIGLIP2
   scene/semantic), why they were chosen, and upgrade/migration mechanics.
 - [**PERFORMANCE.md**](PERFORMANCE.md) — indexing throughput, memory behaviour at scale
   and tuning notes.
-- [**SIGLIP2_MIGRATION.md**](SIGLIP2_MIGRATION.md) — the SigLIP → SigLIP 2 migration and
-  the gaps it closed.
+- [**docs/PACKAGING.md**](docs/PACKAGING.md) — how it could become a one-click desktop app (not started).
 - [**CLAUDE.md**](CLAUDE.md) — architecture map and contributor conventions (the golden
   rules: offline tests, coverage gate, ruff/mypy clean).
-- [**TODO.md**](TODO.md) — the full feature backlog and the rationale behind what
-  shipped (and what's intentionally out of scope).
+- [**TODO.md**](TODO.md) — what is still open, manual checks included.
+- [**docs/archive/**](docs/archive) — history: the 2026 backlog with its reasoning, the SigLIP 2 migration.
 
 ---
 
@@ -451,7 +452,7 @@ uv run pytest tests/test_deep_faces.py   # optional deep YuNet/ArcFace test on r
 ```
 
 CI mirrors this on every push/PR via GitHub Actions: a **lint** job (ruff + mypy) and a
-**test** matrix (Python 3.11 / 3.12). The offline suite is deterministic and never
+**test** matrix (Ubuntu on Python 3.11 and 3.12, macOS and Windows on 3.12). The offline suite is deterministic and never
 touches the network; SigLIP/face code is exercised with stub encoders or gated behind
 env vars. Coverage currently sits near 95 %.
 

@@ -33,7 +33,7 @@
 > - **Licence caveat.** The ArcFace weights come from InsightFace's model zoo
 >   (`antelopev2`), which states its pretrained models are for **non-commercial
 >   research use only**. That is fine for a personal library; check the upstream terms
->   before distributing a bundled app (see `PACKAGING.md`) or using it commercially.
+>   before distributing a bundled app (see `docs/PACKAGING.md`) or using it commercially.
 >   YuNet is MIT; SigLIP 2 is Apache-2.0.
 > - **Not done: a model bake-off.** Higher-accuracy options (fp16/fp32 SigLIP instead
 >   of int8, a larger SigLIP 2, ArcFace R50 for speed) need measuring on a real slice of
@@ -144,7 +144,7 @@ if CPU index-time speed becomes the binding constraint.
 
 1. **SigLIP → SigLIP 2** — biggest quality-per-effort win, no architectural change
    (swap URLs, rebuild `scene_labels.npz`, re-embed). Improves scene tags *and*
-   search together. **Scoped in detail in [`SIGLIP2_MIGRATION.md`](SIGLIP2_MIGRATION.md)**
+   search together. **Scoped in detail in [`SIGLIP2_MIGRATION.md`](docs/archive/SIGLIP2_MIGRATION.md)**
    (files, gaps, runbook, eval, effort); the vision input-size auto-detect enabling
    refactor is already done.
 2. **YuNet → latest Zoo YuNet** — trivial, possibly-free detection gain.

@@ -1,3 +1,6 @@
+> **Archived (December 2026).** The full 2026 backlog with the reasoning behind what shipped and what was dropped.
+> What is still open lives in [`TODO.md`](../../TODO.md).
+
 # Photo Atlas — Browse & Filter UX backlog
 
 Improvements identified during the UX review. The "Core UX" bundle below is
@@ -587,7 +590,7 @@ the next slice is easy to pick. Ordered by value-per-effort.
   first-run progress screen or pre-bundling), optional system ffmpeg, and code
   signing / notarization to clear Gatekeeper/SmartScreen. Briefcase (signed
   installers) or a Tauri sidecar are the graduation paths. Full investigation:
-  [`PACKAGING.md`](PACKAGING.md). *Optional — not started.*
+  [`PACKAGING.md`](../PACKAGING.md). *Optional — not started.*
 - [x] **Semantic-index cache freshness.** **Done:** `api._embed_signature` now includes a
   `meta['embeddings_version']` counter (`db.bump_meta`, bumped by `db.set_photo_embedding`),
   so an in-place `embed --recompute` — unchanged row count + max id — invalidates the cached

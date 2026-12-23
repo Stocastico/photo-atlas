@@ -1,3 +1,5 @@
+> **Archived: this migration is complete** (June 2026). Kept because code comments refer to its "gaps".
+
 # Migration scope — SigLIP base → SigLIP 2 (scene tagging + semantic search)
 
 > **Status: SHIPPED (2026-06-17).** SigLIP 2 (`onnx-community/siglip2-base-patch16-256-ONNX`)

@@ -26,11 +26,11 @@ uv run photo-atlas --help     # the CLI
 ```
 
 CI mirrors this: a `lint` job (`ruff check src tests` + `mypy`) and a `test`
-matrix (Python 3.11/3.12) running `uv run pytest -q`. Always run all three
+matrix (Ubuntu 3.11/3.12, macOS and Windows 3.12) running `uv run pytest -q`. Always run all three
 locally before committing.
 
 In the remote (web) environment a SessionStart hook (`.claude/hooks/session-start.sh`)
-pip-installs `.[dev]` and exports `PYTHONPATH=src`.
+runs `uv sync` and puts `.venv/bin` on the `PATH`.
 
 ## Golden rules
 
@@ -176,7 +176,12 @@ pip-installs `.[dev]` and exports `PYTHONPATH=src`.
   Playwright aren't installed. `tests/test_web_modules.py` statically checks that every
   `import {x} from "./y.js"` has a matching `export` and that `web/js/*` is packaged.
 - **Cross-platform (macOS default, Windows).** CI runs the suite on ubuntu (3.11/3.12), macos-latest and windows-latest. Rules: names from the file system are normalised with `textutil.nfc` before they feed display/search columns (the stored `path` stays byte-exact); anything that replaces/deletes a file another handle may hold open goes through `fsutil.replace_atomic` / `unlink_quietly` (Windows raises `PermissionError`); never print without `cli._configure_streams()` having run (non-UTF-8 consoles); worker pools are `spawn` and capped at 61 on Windows; tests can't import `tests.*` (not a package) — share helpers as bare modules like `scene_stub`/`face_stubs`.
-- Backlog lives in `TODO.md`; performance notes in `PERFORMANCE.md`.
+- **`prune` never trusts a mass disappearance**: photos on an unmounted volume, or all missing ones when
+  they are most of the catalog, count as `offline` and keep their rows (names, stars) unless `--force`.
+- **Plain-text search (`q`) goes through the SQL function `fold`** (`textutil.fold`, registered by
+  `db.connect`): no case, no accents. A connection opened without `db.connect` doesn't have it.
+- Open work lives in `TODO.md` (keep it short: delete an item when it ships); performance notes in
+  `PERFORMANCE.md`, models in `MODELS.md`. `docs/archive/` is history, not guidance.
 
 ## Git
 
