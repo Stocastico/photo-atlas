@@ -501,7 +501,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_index.add_argument(
         "--workers", type=int, default=None,
-        help="Worker processes for decode/detect (default: CPU count; 1 = serial)",
+        help="Worker processes for decode/detect (default: at most two; 1 = serial)",
     )
     p_index.set_defaults(func=_cmd_index)
 
@@ -661,10 +661,8 @@ def _configure_streams() -> None:
 
 
 def _default_workers() -> int:
-    """CPU count, capped at 61 on Windows (the most processes ``ProcessPoolExecutor`` allows)."""
-
-    count = os.cpu_count() or 1
-    return min(count, 61) if sys.platform == "win32" else count
+    """Each worker has its own inference sessions and decoded images."""
+    return min(os.cpu_count() or 1, 2)
 
 
 def main(argv: list[str] | None = None) -> int:

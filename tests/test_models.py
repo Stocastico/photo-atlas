@@ -57,7 +57,7 @@ def _fake_download(monkeypatch, payload: bytes):
         Path(dest).write_bytes(payload)
         return str(dest), {"Content-Length": str(len(payload))}
 
-    monkeypatch.setattr(models.urllib.request, "urlretrieve", retrieve)
+    monkeypatch.setattr(models, "_download", retrieve)
 
 
 def test_download_is_verified_against_the_pinned_sha256(tmp_path, monkeypatch):
@@ -106,3 +106,10 @@ def test_documented_env_var_names_are_the_ones_the_code_reads():
     for f in files:
         text = f.read_text(encoding="utf-8")
         assert not re.search(r"PHOTO_ATLAS_TEXT_MODEL\b", text), f"{f.name} cites a dead env var"
+
+
+def test_corrupt_cached_model_is_not_loaded(tmp_path, monkeypatch):
+    monkeypatch.setitem(models.MODEL_SHA256, "cached.onnx", "0" * 64)
+    (tmp_path / "cached.onnx").write_bytes(b"partial")
+    with pytest.raises(RuntimeError, match="checksum"):
+        models._resolve("cached.onnx", "unused", tmp_path, "PHOTO_ATLAS_NOPE", False)

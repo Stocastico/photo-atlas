@@ -65,20 +65,28 @@ def test_embed_library_stamps_and_blocks_a_model_swap(tmp_path, monkeypatch):
     with pytest.raises(db.ModelMismatchError, match="--recompute"):
         indexer.embed_library(config, image_encoder=_Enc())
     # A library-wide recompute rebuilds every vector, so it may re-stamp.
-    assert indexer.embed_library(config, image_encoder=_Enc(), recompute=True) == 2
+    assert indexer.embed_library(
+        config, image_encoder=_Enc(), recompute=True, accept_model_change=True
+    ) == 2
     conn = db.connect(config.db_path)
     assert db.get_meta(conn, "embedding_model") == "new_vision.onnx"
     conn.close()
 
 
-def test_accept_model_change_allows_a_partial_run(tmp_path, monkeypatch):
+def test_partial_model_change_retains_previous_generation(tmp_path, monkeypatch):
     monkeypatch.delenv("PHOTO_ATLAS_SCENE_MODEL", raising=False)
     config = _library_with_photos(tmp_path)
     indexer.embed_library(config, image_encoder=_Enc())
     monkeypatch.setenv("PHOTO_ATLAS_SCENE_MODEL", "/m/new_vision.onnx")
-    indexer.embed_library(config, image_encoder=_Enc(), accept_model_change=True)
+    with pytest.raises(db.ModelMismatchError):
+        indexer.embed_library(config, image_encoder=_Enc(), accept_model_change=True)
+    (tmp_path / "i0.jpg").unlink()
+    with pytest.raises(db.ModelMismatchError, match="Incomplete"):
+        indexer.embed_library(config, image_encoder=_Enc(), accept_model_change=True,
+                              recompute=True)
     conn = db.connect(config.db_path)
-    assert db.get_meta(conn, "embedding_model") == "new_vision.onnx"
+    assert db.get_meta(conn, "embedding_model") == models.SCENE_NAME
+    assert conn.execute("SELECT COUNT(embedding) FROM photos").fetchone()[0] == 2
     conn.close()
 
 

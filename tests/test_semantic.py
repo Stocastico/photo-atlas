@@ -253,6 +253,11 @@ def test_api_semantic_search_501_without_encoder(tmp_path, monkeypatch):
 
     monkeypatch.setattr(embed.SigLipTextEncoder, "from_config", classmethod(_boom))
     assert client.get("/api/photos", params={"text": "x"}).status_code == 501
+    monkeypatch.setattr(
+        embed.SigLipTextEncoder, "from_config",
+        classmethod(lambda cls, c: _StubTextEncoder(_unit(1, 0, 0))),
+    )
+    assert client.get("/api/photos", params={"text": "x"}).status_code == 200
 
 
 def test_api_capabilities_reports_semantic(tmp_path):

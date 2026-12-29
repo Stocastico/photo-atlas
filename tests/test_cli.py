@@ -266,14 +266,14 @@ def test_streams_never_crash_on_unencodable_characters(monkeypatch):
     assert out.buffer.getvalue().startswith(b"done ")
 
 
-def test_default_workers_respects_the_windows_process_limit(monkeypatch):
+def test_default_workers_limits_model_copies(monkeypatch):
     import os
     import sys
 
     monkeypatch.setattr(os, "cpu_count", lambda: 128)
     monkeypatch.setattr(sys, "platform", "win32")
-    assert cli._default_workers() == 61
+    assert cli._default_workers() == 2
     monkeypatch.setattr(sys, "platform", "darwin")
-    assert cli._default_workers() == 128
+    assert cli._default_workers() == 2
     monkeypatch.setattr(os, "cpu_count", lambda: None)
     assert cli._default_workers() == 1

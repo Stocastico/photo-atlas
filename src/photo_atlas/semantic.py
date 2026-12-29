@@ -7,11 +7,32 @@ from typing import Any
 
 import numpy as np
 
-from . import db
 from .filters import _LIST_COLUMNS, _where
 
 
 # -- natural-language semantic search -------------------------------------
+def _load_vectors(
+    conn: sqlite3.Connection, query: str, keys: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Count and stream the same snapshot into one contiguous float32 matrix."""
+    conn.execute("SAVEPOINT vector_read")
+    try:
+        count = conn.execute(f"SELECT COUNT(*) FROM ({query})").fetchone()[0]
+        ids = np.empty((keys, count), dtype=np.int64)
+        matrix = np.empty((0, 0), dtype=np.float32)
+        for i, row in enumerate(conn.execute(query)):
+            ids[:, i] = row[:keys]
+            v = np.frombuffer(row[keys], dtype=np.float32)
+            if i == 0:
+                matrix = np.empty((count, v.size), dtype=np.float32)
+            if v.size != matrix.shape[1]:
+                raise ValueError("Inconsistent vector dimensions. Rebuild the catalog index.")
+            matrix[i] = _normalize(v)
+        return ids, matrix
+    finally:
+        conn.execute("RELEASE vector_read")
+
+
 class SemanticIndex:
     """In-memory matrix of photo image embeddings for cosine ranking.
 
@@ -27,15 +48,12 @@ class SemanticIndex:
 
     @classmethod
     def load(cls, conn: sqlite3.Connection) -> SemanticIndex:
-        rows = conn.execute(
-            "SELECT id, embedding FROM photos WHERE embedding IS NOT NULL ORDER BY id"
-        ).fetchall()
-        ids = np.array([int(r["id"]) for r in rows], dtype=np.int64)
-        vectors = [db.blob_to_embedding(r["embedding"]) for r in rows]
-        if not vectors:
-            return cls(ids, np.empty((0, 0), dtype=np.float32))
-        matrix = np.vstack([_normalize(v) for v in vectors]).astype(np.float32)
-        return cls(ids, matrix)
+        ids, matrix = _load_vectors(
+            conn,
+            "SELECT id, embedding FROM photos WHERE embedding IS NOT NULL ORDER BY id",
+            1,
+        )
+        return cls(ids[0], matrix)
 
     @property
     def size(self) -> int:
@@ -211,18 +229,13 @@ class RegionIndex:
 
     @classmethod
     def load(cls, conn: sqlite3.Connection) -> RegionIndex:
-        rows = conn.execute(
+        ids, matrix = _load_vectors(
+            conn,
             "SELECT id, photo_id, person_id, region_embedding FROM faces "
-            "WHERE region_embedding IS NOT NULL AND person_id IS NOT NULL ORDER BY id"
-        ).fetchall()
-        face_ids = np.array([int(r["id"]) for r in rows], dtype=np.int64)
-        photo_ids = np.array([int(r["photo_id"]) for r in rows], dtype=np.int64)
-        person_ids = np.array([int(r["person_id"]) for r in rows], dtype=np.int64)
-        vectors = [db.blob_to_embedding(r["region_embedding"]) for r in rows]
-        if not vectors:
-            return cls(face_ids, photo_ids, person_ids, np.empty((0, 0), dtype=np.float32))
-        matrix = np.vstack([_normalize(v) for v in vectors]).astype(np.float32)
-        return cls(face_ids, photo_ids, person_ids, matrix)
+            "WHERE region_embedding IS NOT NULL AND person_id IS NOT NULL ORDER BY id",
+            3,
+        )
+        return cls(ids[0], ids[1], ids[2], matrix)
 
     @property
     def size(self) -> int:
@@ -326,17 +339,13 @@ class FaceIndex:
 
     @classmethod
     def load(cls, conn: sqlite3.Connection) -> FaceIndex:
-        rows = conn.execute(
+        ids, matrix = _load_vectors(
+            conn,
             "SELECT id, photo_id, embedding FROM faces "
-            "WHERE embedding IS NOT NULL ORDER BY id"
-        ).fetchall()
-        face_ids = np.array([int(r["id"]) for r in rows], dtype=np.int64)
-        photo_ids = np.array([int(r["photo_id"]) for r in rows], dtype=np.int64)
-        vectors = [db.blob_to_embedding(r["embedding"]) for r in rows]
-        if not vectors:
-            return cls(face_ids, photo_ids, np.empty((0, 0), dtype=np.float32))
-        matrix = np.vstack([_normalize(v) for v in vectors]).astype(np.float32)
-        return cls(face_ids, photo_ids, matrix)
+            "WHERE embedding IS NOT NULL ORDER BY id",
+            2,
+        )
+        return cls(ids[0], ids[1], matrix)
 
     @property
     def size(self) -> int:

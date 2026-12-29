@@ -993,6 +993,9 @@ def index_path(
         if backend_name != "none"
         else None
     )
+    if recompute and backend_name != "none" and backend is None:
+        conn.close()
+        raise db.ModelMismatchError("Requested face model unavailable. Recompute cancelled.")
     if backend_name not in ("none",) and backend is None:
         print(
             f"warning: face backend '{backend_name}' unavailable "
@@ -1001,13 +1004,20 @@ def index_path(
         )
     try:
         if backend is not None:
+            model = getattr(backend, "model_id", type(backend).__name__)
+            if (db.get_meta(conn, "face_model") not in (None, model)
+                    and conn.execute("SELECT 1 FROM faces LIMIT 1").fetchone()):
+                raise db.ModelMismatchError(
+                    "Face model changed. Use a separate --home to rebuild. "
+                    "--accept-model-change cannot mix existing face vectors."
+                )
             db.claim_model(
-                conn, "face_model", getattr(backend, "model_id", type(backend).__name__),
+                conn, "face_model", model,
                 replace=accept_model_change,
             )
         if embed:
             db.claim_model(
-                conn, "embedding_model", scene_model_id(), replace=accept_model_change
+                conn, "embedding_model", scene_model_id()
             )
         conn.commit()
     except db.ModelMismatchError:
@@ -1132,6 +1142,7 @@ def index_path(
                 yield str(path), sha1
 
         if workers is not None and workers > 1:
+            backend = None  # Release the parent model before spawning inference workers.
             # Workers build their own encoders/tagger (the ONNX sessions aren't
             # picklable), so the main process doesn't load them here.
             _index_parallel(
@@ -1251,6 +1262,7 @@ def retag_scenes(
     return retagged
 
 
+@exclusive
 def embed_library(
     config: AtlasConfig,
     *,
@@ -1274,18 +1286,27 @@ def embed_library(
     conn = db.connect(config.db_path)
     embedded = 0
     try:
-        db.claim_model(
-            conn, "embedding_model", scene_model_id(),
-            replace=recompute or accept_model_change,
-        )
-        where = "" if recompute else " WHERE embedding IS NULL"
-        rows = conn.execute(f"SELECT id, path FROM photos{where}").fetchall()
+        model = scene_model_id()
+        switching = db.get_meta(conn, "embedding_model") not in (None, model)
+        if switching:
+            if not (recompute and accept_model_change):
+                raise db.ModelMismatchError(
+                    "Use embed --recompute --accept-model-change to rebuild all vectors."
+                )
+            # TEMP is private to this connection. The old index remains usable until
+            # every still has been encoded successfully, even after an interruption.
+            conn.execute("CREATE TEMP TABLE staged(id INTEGER PRIMARY KEY, vec BLOB, dim INT)")
+        else:
+            db.claim_model(conn, "embedding_model", model)
+            conn.commit()
+        where = "WHERE is_video=0" + ("" if recompute else " AND embedding IS NULL")
+        rows = conn.execute(f"SELECT id, path, sha1 FROM photos {where}").fetchall()
         total = len(rows)
         for i, row in enumerate(rows):
             path = Path(row["path"])
-            if not path.exists():
-                continue
             try:
+                if row["sha1"] and sha1_of(path) != row["sha1"]:
+                    raise ValueError("Source changed since indexing")
                 with Image.open(path) as raw:
                     raw.load()
                     img = ImageOps.exif_transpose(raw) or raw
@@ -1293,16 +1314,35 @@ def embed_library(
             except Exception as exc:
                 print(f"warning: could not embed {path}: {exc}", file=sys.stderr)
                 continue
-            db.set_photo_embedding(conn, int(row["id"]), vector)
+            if switching:
+                conn.execute("INSERT INTO staged VALUES (?,?,?)",
+                             (row["id"], db.embedding_to_blob(vector), int(vector.size)))
+            else:
+                db.set_photo_embedding(conn, int(row["id"]), vector)
+            conn.commit()
             embedded += 1
             if progress is not None:
                 progress(i + 1, total)
-        conn.commit()
+        if switching:
+            if embedded != total:
+                raise db.ModelMismatchError("Incomplete rebuild. Previous embeddings retained.")
+            conn.execute("UPDATE photos SET embedding=NULL, embed_dim=NULL")
+            conn.execute(
+                "UPDATE photos SET embedding=s.vec, embed_dim=s.dim FROM staged s "
+                "WHERE photos.id=s.id"
+            )
+            conn.execute("UPDATE faces SET region_embedding=NULL,region_dim=NULL "
+                         "WHERE region_embedding IS NOT NULL")
+            db.claim_model(conn, "embedding_model", model, replace=True)
+            db.bump_meta(conn, "embeddings_version")
+            db.bump_meta(conn, "face_regions_version")
+            conn.commit()
     finally:
         conn.close()
     return embedded
 
 
+@exclusive
 def embed_face_regions(
     config: AtlasConfig,
     *,
@@ -1327,8 +1367,9 @@ def embed_face_regions(
     embedded = 0
     try:
         db.claim_model(
-            conn, "embedding_model", scene_model_id(), replace=accept_model_change
+            conn, "embedding_model", scene_model_id()
         )
+        conn.commit()
         # Photos that have at least one face needing a region embedding (or all
         # photos with faces under ``recompute``). One decode per photo.
         face_filter = "" if recompute else " AND f.region_embedding IS NULL"
@@ -1364,6 +1405,7 @@ def embed_face_regions(
                 )
                 region_vec = encoder.embed_image(img.crop((rx, ry, rx + rw, ry + rh)))
                 db.set_face_region_embedding(conn, int(face["id"]), region_vec)
+                conn.commit()
                 embedded += 1
             if progress is not None:
                 progress(i + 1, total)
