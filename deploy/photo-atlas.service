@@ -1,0 +1,29 @@
+[Unit]
+Description=Photo Atlas local gallery
+RequiresMountsFor=/srv/photos /var/lib/photo-atlas
+After=local-fs.target
+ConditionPathExists=/srv/photos/.atlas-volume
+
+[Service]
+Type=simple
+User=photo-atlas
+Group=photo-atlas
+WorkingDirectory=/opt/photo-atlas
+StateDirectory=photo-atlas
+StateDirectoryMode=0700
+Environment=PHOTO_ATLAS_HOME=/var/lib/photo-atlas
+Environment=PHOTO_ATLAS_VOLUME_MARKER=/srv/photos/.atlas-volume
+Environment=PHOTO_ATLAS_VOLUME_ID=photo-atlas-primary
+ExecStart=/opt/photo-atlas/.venv/bin/photo-atlas serve --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/srv/photos
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

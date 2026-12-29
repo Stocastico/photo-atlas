@@ -53,6 +53,8 @@ future imports automatically. Your photos never leave your computer.
 
 ## Quick start (30 seconds)
 
+[Installazione locale su miniPC Linux](docs/MINIPC.md)
+
 No photos handy? Generate a synthetic, geotagged demo library and explore the whole UI:
 
 ```bash
