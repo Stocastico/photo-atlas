@@ -331,3 +331,21 @@ def test_map_points_only_returns_geotagged_and_respects_filters(tmp_path):
         assert len(food) == 1 and food[0]["year"] == "2020"
     finally:
         conn.close()
+
+
+def test_map_cells_across_date_line_and_coincident_page(tmp_path):
+    conn = db.connect(tmp_path / "map.db")
+    try:
+        for i in range(25):
+            db.upsert_photo(conn, {"path": str(i), "filename": str(i), "lat": 4,
+                                   "lon": -179 if i else 179})
+        bounds = dict(west=175, east=185, north=10, south=-10)
+        cells = search.map_cells(conn, {}, **bounds)
+        assert sorted(c["n"] for c in cells) == [1, 24]
+        cell = max(cells, key=lambda c: c["n"])["cell"]
+        page1 = search.map_cells(conn, {}, **bounds, cell=cell)
+        page2 = search.map_cells(conn, {}, **bounds, cell=cell, offset=20)
+        assert len(page1) == 20 and len(page2) == 4
+        assert len({r["id"] for r in page1 + page2}) == 24
+    finally:
+        conn.close()

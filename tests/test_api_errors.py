@@ -356,3 +356,20 @@ def test_photo_detail_works_for_a_photo_that_has_an_embedding(tmp_path):
     got = (face["bbox_x"], face["bbox_w"], face["confidence"], face["quality"])
     assert got == (10, 30, 0.7, 0.8)
     assert "embedding" not in face
+
+
+def test_map_cells_cover_all_matches_even_when_points_are_capped(indexed):
+    from fastapi.testclient import TestClient
+
+    from photo_atlas.api import create_app
+
+    indexed.map_point_limit = 5
+    client = TestClient(create_app(indexed))
+    cells = client.get("/api/map/cells").json()
+    assert sum(c["n"] for c in cells["points"]) == cells["total"] == 20
+    assert client.get("/api/map/cells?country=Nowhere").json()["total"] == 0
+    assert client.get("/api/map/cells?west=20&east=15").status_code == 422
+    first = cells["points"][0]
+    detail = client.get("/api/map/cells", params={"cell": first["cell"]}).json()
+    assert len(detail["photos"]) == first["n"]
+    assert detail["photos"][0]["id"] == first["id"]
