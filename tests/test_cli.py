@@ -277,3 +277,19 @@ def test_default_workers_limits_model_copies(monkeypatch):
     assert cli._default_workers() == 2
     monkeypatch.setattr(os, "cpu_count", lambda: None)
     assert cli._default_workers() == 1
+
+
+def test_demo_is_isolated_and_refuses_existing_data(tmp_path, monkeypatch):
+    home = tmp_path / "real"
+    home.mkdir()
+    monkeypatch.setenv("PHOTO_ATLAS_HOME", str(home))
+    assert cli.main(["demo", "--count", "2"]) == 0
+    assert (home / "demo-library" / "atlas.db").exists()
+    assert not (home / "atlas.db").exists()
+    assert cli.main(["demo"]) == 2
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    source = photos / "keep.jpg"
+    source.write_bytes(b"keep")
+    assert cli.main(["--home", str(home), "demo", "--dest", str(photos)]) == 2
+    assert list(photos.iterdir()) == [source] and source.read_bytes() == b"keep"

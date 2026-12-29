@@ -1054,6 +1054,7 @@ def index_path(
             for d in (
                 config.thumbs_dir, config.faces_dir, config.previews_dir,
                 config.posters_dir, config.models_dir, config.trash_dir,
+                config.home / "demo-library",
             )
         )
 

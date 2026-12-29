@@ -55,6 +55,9 @@ future imports automatically. Your photos never leave your computer.
 
 [Installazione locale su miniPC Linux](docs/MINIPC.md)
 
+Use a fresh home and an empty demo destination. Without explicit `--home`,
+`demo` uses a separate `demo-library` subdirectory and prints its serve command.
+
 No photos handy? Generate a synthetic, geotagged demo library and explore the whole UI:
 
 ```bash
@@ -177,11 +180,14 @@ tab. Useful flags:
 - `--embed` — also store a SigLIP image embedding per photo (and a region embedding
   per face) so **semantic search** and **grounding** work. Already indexed? Backfill
   later without re-detecting faces: `photo-atlas embed`.
-- `--prune` — after indexing, drop rows for deleted/moved files and sweep orphaned
+- `--prune` — after successful indexing, reconcile missing files in the scanned tree and sweep orphaned
   thumbnail/preview/crop files (otherwise run `photo-atlas prune` on demand). Photos on a disk that
   looks disconnected are kept; `photo-atlas prune --force` drops them too.
 - `--recompute` — re-index already-known photos (refreshes detection/embeddings;
-  **manual face names are preserved**).
+  manual feedback is retained for matching faces on unchanged files).
+  Changed originals are reported as conflicts during incremental indexing.
+  Review the file and back up the catalog before an explicit recompute.
+  **A replacement receives a new ID and loses the previous labels and star.**
 - `--faces {auto,arcface,yunet,sface,dlib,synthetic,none}` — face backend
   (default `auto` → YuNet + ArcFace R100).
 - `--workers N` — decode/detect across N worker processes (default = up to two workers;
@@ -340,9 +346,16 @@ photo-atlas restore [IDS…]          # put trashed originals back (never overwr
 photo-atlas prune [--force]         # drop dead rows + sweep orphaned derivatives (keeps photos on a disconnected disk)
 photo-atlas export-labels [--dest]  # write names to portable XMP sidecars
 photo-atlas stats                   # catalog summary + date-source provenance
-photo-atlas demo                    # generate + index a synthetic library
+photo-atlas doctor [--download]     # check the catalog and default models
+photo-atlas backup DEST.db          # verified SQLite snapshot, excludes originals
+photo-atlas relocate OLD NEW [--apply] # verify copied files, dry run by default
+photo-atlas demo                    # generate an isolated synthetic library
 photo-atlas serve [--host] [--port] # launch the web UI
 ```
+
+Changing the semantic model requires `photo-atlas embed --recompute --accept-model-change`.
+If a still is missing, the previous generation remains active. A different face
+model requires a fresh home when the existing catalog already contains faces.
 
 Global `--home DIR` (or `PHOTO_ATLAS_HOME`) selects the library directory
 (default `~/.photo_atlas`).
@@ -360,9 +373,10 @@ Global `--home DIR` (or `PHOTO_ATLAS_HOME`) selects the library directory
 | `GET /api/photos?person_id=&scene=&country=&city=&place=&year=&camera=&q=` | filtered list |
 | `GET /api/photos?text=...` | natural-language semantic / grounded search (ranked; ANDs with filters) |
 | `GET /api/map?...` | geotagged `{id, lat, lon, year}` points for the map (same filters) |
-| `GET /api/photos/{id}` | photo detail + faces |
+| `GET /api/map/cells` | filtered viewport groups with bounds west, east, north, south. Add cell and offset to retrieve a page of 20 photo IDs |
+| `GET /api/photos/{id}` | photo detail, faces and original status (available, changed or offline) |
 | `GET /api/photos/{id}/similar`, `GET /api/faces/{id}/similar` | "more like this" (visual) · "more of this person" |
-| `GET /api/memories?month=&day=`, `GET /api/trips`, `GET /api/duplicates` | on-this-day · trips · near-duplicate groups |
+| `GET /api/memories?month=&day=`, `GET /api/trips`, `GET /api/duplicates` | on-this-day · trips · burst groups (optional limit and offset, totals cover all groups) |
 | `GET /api/exif/{id}` | on-demand capture settings for the lightbox info panel |
 | `GET /api/image\|preview\|thumb/{id}`, `GET /api/face/{id}` | media (preview = bounded lightbox derivative; `thumb?size=` for retina) |
 | `PUT /api/photos/{id}/favorite`, `POST /api/photos/bulk` | star a photo · bulk favorite/hide a selection |
