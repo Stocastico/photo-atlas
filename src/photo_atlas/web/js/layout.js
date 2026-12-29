@@ -3,7 +3,9 @@
 // No DOM access, so it is unit-tested under Node (tests/js/layout_harness.mjs).
 
 export const GROUP_MODES = ["none", "year", "month", "day", "folder"];
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July",
+import { italian } from "./language.js";
+const MONTHS = italian ? ["Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno",
+  "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"] : ["January", "February", "March", "April", "May", "June", "July",
   "August", "September", "October", "November", "December"];
 const AR_MIN = 0.4, AR_MAX = 3; // keeps panoramas / slivers from wrecking a row
 const GROUP_GAP = 18; // extra air before a group header

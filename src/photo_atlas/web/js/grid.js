@@ -1,3 +1,4 @@
+import { italian, tr } from "./language.js";
 // Virtualised photo grid, infinite scroll, multi-select and bulk actions.
 import { api } from "./api.js";
 import { makeStar } from "./favorites.js";
@@ -25,8 +26,8 @@ function photoCard(p, index) {
       srcset="/api/thumb/${p.id} 320w, /api/thumb/${p.id}?size=640 640w"
       sizes="${Math.ceil(state.rowHeight * 1.6)}px"
       alt="${esc(p.filename)}" />
-    <button class="card-open" aria-label="Open ${esc(p.filename)}"></button>
-    <button class="select-check" role="checkbox" aria-label="Select ${esc(p.filename)}"
+    <button class="card-open" aria-label="${italian ? "Apri" : "Open"} ${esc(p.filename)}"></button>
+    <button class="select-check" role="checkbox" aria-label="${italian ? "Seleziona" : "Select"} ${esc(p.filename)}"
       aria-checked="${state.selected.has(p.id)}">✓</button>
     ${p.is_video ? `<span class="badge video-badge" aria-label="Video">▶</span>` : ""}`;
   const img = card.querySelector("img");
@@ -89,7 +90,7 @@ export function updateSelectionBar() {
   const grid = $("#grid");
   if (grid) grid.classList.toggle("selecting", n > 0);
   const label = $("#selection-count");
-  if (label) label.textContent = `${n} selected`;
+  if (label) label.textContent = italian ? `Selezione: ${n}` : `${n} selected`;
   document.querySelectorAll("#selection-bar [data-bulk]").forEach((b) => (b.disabled = n === 0));
   const exp = $("#select-export");
   if (exp) exp.disabled = n === 0;
@@ -119,7 +120,7 @@ export async function bulkAction(action) {
 export async function bulkExport() {
   const ids = [...state.selected];
   if (!ids.length) return;
-  const dest = window.prompt(
+  const dest = window.prompt(italian ? `In quale cartella del server vuoi esportare le foto selezionate (${ids.length})?` :
     `Export ${ids.length} photo${ids.length === 1 ? "" : "s"} to which folder on the server?`
   );
   if (!dest || !dest.trim()) return;
@@ -264,7 +265,7 @@ export async function renderPhotos(reset = true) {
     if (!Array.isArray(data?.photos)) throw new Error("Invalid page");
   } catch (e) {
     if (request !== currentRequest) return;
-    $("#grid-loading").textContent = "Could not load photos.";
+    $("#grid-loading").textContent = tr("Could not load photos.");
     state.loading = false;
     return;
   }
@@ -276,7 +277,7 @@ export async function renderPhotos(reset = true) {
   if (!data.photos.length) state.total = state.photos.length;
   state.offset += data.photos.length;
 
-  $("#result-count").textContent = `${state.total} result${state.total === 1 ? "" : "s"}`;
+  $("#result-count").textContent = `${state.total} ${italian ? (state.total === 1 ? "risultato" : "risultati") : (state.total === 1 ? "result" : "results")}`;
   renderSearchPlan(data.plan);
   // Distinguish a genuinely empty library (first-run onboarding) from a filter
   // that simply matched nothing.
@@ -289,7 +290,7 @@ export async function renderPhotos(reset = true) {
   renderWindow();
 
   $("#grid-loading").style.display = state.photos.length < state.total ? "block" : "none";
-  $("#grid-loading").textContent = "Loading…";
+  $("#grid-loading").textContent = tr("Loading…");
   state.loading = false;
   maybeLoadMore();
 }

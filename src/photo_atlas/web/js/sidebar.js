@@ -1,3 +1,4 @@
+import { italian, tr } from "./language.js";
 // Facet sidebar, smart albums, date range and people-mode controls.
 import { api, fetchFacets } from "./api.js";
 import { chip, filterParams, isActive, toggleFavoriteFilter, toggleFilter, toggleHasFaces, toggleHiddenFilter } from "./filters.js";
@@ -19,7 +20,7 @@ export async function renderSidebar() {
 
   const heading = (title) => {
     const h = document.createElement("h3");
-    h.textContent = title;
+    h.textContent = tr(title);
     side.appendChild(h);
   };
 
@@ -46,9 +47,9 @@ export async function renderSidebar() {
 
   const hdr = document.createElement("div");
   hdr.style.display = "flex"; hdr.style.justifyContent = "space-between"; hdr.style.alignItems = "center";
-  hdr.innerHTML = `<h3 style="margin:0">${f.total} photos</h3>`;
+  hdr.innerHTML = `<h3 style="margin:0">${f.total} ${italian ? "foto" : "photos"}</h3>`;
   const clear = document.createElement("button");
-  clear.className = "clear"; clear.textContent = "Clear all";
+  clear.className = "clear"; clear.textContent = tr("Clear all");
   clear.onclick = clearAllFilters;
   hdr.appendChild(clear);
   side.appendChild(hdr);
@@ -57,10 +58,10 @@ export async function renderSidebar() {
   heading("Quick filters");
   const quick = document.createElement("div");
   quick.className = "facet";
-  quick.appendChild(chip("★ Favorites", f.favorites, !!state.filters.favorite, toggleFavoriteFilter));
-  quick.appendChild(chip("👤 Has people", f.with_faces, !!state.filters.has_faces, toggleHasFaces));
+  quick.appendChild(chip(tr("★ Favorites"), f.favorites, !!state.filters.favorite, toggleFavoriteFilter));
+  quick.appendChild(chip(tr("👤 Has people"), f.with_faces, !!state.filters.has_faces, toggleHasFaces));
   if (f.hidden || state.filters.hidden)
-    quick.appendChild(chip("🙈 Hidden", f.hidden, !!state.filters.hidden, toggleHiddenFilter));
+    quick.appendChild(chip(tr("🙈 Hidden"), f.hidden, !!state.filters.hidden, toggleHiddenFilter));
   side.appendChild(quick);
 
   section("People", f.persons, "person_id", (i) => `${i.name}`, (i) => i.id);
@@ -88,12 +89,12 @@ export async function renderSidebar() {
 // reuses the URL-state machinery (applyQuery) to repopulate filters/view/sort.
 async function renderAlbums(side) {
   const h = document.createElement("h3");
-  h.textContent = "Smart albums";
+  h.textContent = tr("Smart albums");
   side.appendChild(h);
 
   const save = document.createElement("button");
   save.className = "show-more";
-  save.textContent = "💾 Save current search";
+  save.textContent = tr("💾 Save current search");
   save.onclick = saveCurrentSearch;
   side.appendChild(save);
 
@@ -151,7 +152,7 @@ async function deleteAlbum(id) {
 // Two date-taken bounds (inclusive). Inputs read/write state.filters directly.
 function dateSection(side, f) {
   const h = document.createElement("h3");
-  h.textContent = "Date taken";
+  h.textContent = tr("Date taken");
   side.appendChild(h);
   const wrap = document.createElement("div");
   wrap.className = "date-range";

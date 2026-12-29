@@ -146,6 +146,24 @@ const ok = (cond, msg) => {
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       "no horizontal page overflow at " + width);
   }
+  // Exercise translated controls against real photos with a deterministic burst.
+  await page.evaluate(() => localStorage.setItem("pa.language", "it"));
+  await page.goto(base, { waitUntil: "networkidle" });
+  ok(await page.textContent("#tab-photos") === "Foto", "Italian gallery controls");
+  const pair = (await (await page.request.get(base + "/api/photos?limit=2")).json()).photos;
+  await page.route("**/api/duplicates", route => route.fulfill({ json: {
+    groups: [{ photos: pair, count: 2, cover_id: pair[0].id }], redundant: 1
+  }}));
+  await page.click("#tab-duplicates");
+  await page.waitForSelector(".dup-group");
+  ok(await page.locator(".dup-group input:checked").count() === 0, "no automatic removals");
+  await page.getByRole("button", { name: "Confronta" }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll(".comparison img")]
+    .filter(img => img.naturalWidth > 0).length === 2);
+  ok(await page.locator(".comparison select").count() === 2, "compare two large previews");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".comparison", { state: "detached" });
+
   ok(problems.length === 0, "no console/page/request errors: " + JSON.stringify(problems.slice(0, 8)));
   await browser.close();
   console.log(`${passed} passed, ${failed} failed`);
