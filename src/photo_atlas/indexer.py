@@ -46,6 +46,7 @@ from .faces import (
 from .filename_date import parse_filename_date
 from .folder_meta import extract_folder_meta
 from .geocode import Geocoder
+from .maintenance import exclusive
 from .metadata import (
     dhash,
     extract_meta_from_image,
@@ -913,6 +914,7 @@ def _index_parallel(
     conn.commit()
 
 
+@exclusive
 def index_path(
     config: AtlasConfig,
     root: Path,

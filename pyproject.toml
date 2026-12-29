@@ -28,6 +28,7 @@ dependencies = [
   # network). Core so photo place labels are real towns by default, not the nearest
   # of ~120 bundled world cities.
   "reverse_geocoder>=1.5",
+  "filelock>=3.16",
 ]
 
 [project.optional-dependencies]

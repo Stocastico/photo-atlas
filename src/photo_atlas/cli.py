@@ -669,7 +669,13 @@ def main(argv: list[str] | None = None) -> int:
     _configure_streams()
     parser = build_parser()
     args = parser.parse_args(argv)
-    return args.func(args)
+    from filelock import Timeout
+
+    try:
+        return args.func(args)
+    except Timeout:
+        print("Library maintenance in progress. Try again later.", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

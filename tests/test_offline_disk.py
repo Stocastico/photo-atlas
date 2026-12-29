@@ -88,6 +88,13 @@ def test_a_photo_that_cannot_be_trashed_stays_in_the_catalog(tmp_path, monkeypat
     for p in paths:
         p.write_bytes(b"x")
 
+    from photo_atlas.metadata import sha1_of
+
+    conn = db.connect(cfg.db_path)
+    conn.execute("UPDATE photos SET sha1=?", (sha1_of(paths[0]),))
+    conn.commit()
+    conn.close()
+
     def fail(config, photo_id, src):
         if src == paths[0]:
             raise PermissionError("read-only disk")

@@ -442,7 +442,12 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
         # ``indexer.delete_photos`` opens its own connection (it also sweeps files).
         from . import indexer
 
-        result = indexer.delete_photos(config, payload.ids)
+        from filelock import Timeout
+
+        try:
+            result = indexer.delete_photos(config, payload.ids)
+        except Timeout as exc:
+            raise HTTPException(409, "Library maintenance in progress. Try again later.") from exc
         return {"ok": True, **result}
 
     @app.post("/api/photos/export")
