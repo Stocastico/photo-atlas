@@ -205,7 +205,8 @@ function renderLightboxSide(p, id, reopen) {
   const stage = $(".lb-img");
   const oldBoxes = $("#lb-boxes");
   if (oldBoxes) oldBoxes.remove();
-  if (p.is_video) {
+  const unavailable = p.source_status === "offline" || p.source_status === "changed";
+  if (p.is_video && !unavailable) {
     stage.innerHTML = `<video id="lb-video" controls preload="metadata" playsinline
       poster="/api/preview/${id}" src="/api/image/${id}"></video>`;
   } else {
@@ -223,7 +224,9 @@ function renderLightboxSide(p, id, reopen) {
     ${kv("Camera", [p.camera_make, p.camera_model].filter(Boolean).join(" "))}
     ${kv("Size", p.width && p.height ? `${p.width}×${p.height}` : "")}
     ${kv("Coordinates", p.lat != null ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : "")}
-    <p class="lb-actions" id="lb-actions"><a href="/api/image/${id}" target="_blank" rel="noopener">View full size ↗</a></p>
+    <p class="lb-actions" id="lb-actions">${unavailable
+      ? (p.source_status === "changed" ? "Original changed. Review before re-indexing." : "Original offline. Showing cached image.")
+      : `<a href="/api/image/${id}" target="_blank" rel="noopener">View full size ↗</a>`}</p>
     <h3 style="margin-top:16px">Faces (${p.faces.length})</h3>
     <div class="face-list" id="lb-faces"></div>`;
 

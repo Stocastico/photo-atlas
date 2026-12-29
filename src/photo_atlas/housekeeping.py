@@ -105,7 +105,9 @@ def volume_root(path: str) -> Path | None:
 
 
 @exclusive
-def prune_library(config: AtlasConfig, *, force: bool = False) -> dict[str, int]:
+def prune_library(
+    config: AtlasConfig, *, force: bool = False, root: Path | None = None
+) -> dict[str, int]:
     """Reconcile the catalog with the filesystem (rows *and* derivative files).
 
     Indexing only ever adds or updates rows, so moved/deleted photos linger as
@@ -122,14 +124,25 @@ def prune_library(config: AtlasConfig, *, force: bool = False) -> dict[str, int]
     ``{removed, kept, offline, orphans}``.
     """
 
-    import shutil
+    from .operations import require_volume
 
+    require_volume()
     conn = db.connect(config.db_path)
     removed = offline = 0
     try:
         rows = conn.execute("SELECT id, path, thumb_path FROM photos").fetchall()
-        missing = [row for row in rows if not Path(row["path"]).exists()]
-        kept = len(rows) - len(missing)
+        if root is not None:
+            scope = root.resolve()
+            rows = [r for r in rows if Path(r["path"]).is_relative_to(scope)]
+        missing = []
+        for row in rows:
+            try:
+                Path(row["path"]).stat()
+            except FileNotFoundError:
+                missing.append(row)
+            except OSError:
+                offline += 1
+        kept = len(rows) - len(missing) - offline
         if not force:
             gone = missing
             if len(missing) >= _MASS_MISSING_MIN and len(missing) > len(rows) / 2:
@@ -138,14 +151,11 @@ def prune_library(config: AtlasConfig, *, force: bool = False) -> dict[str, int]
                 roots = {r["id"]: volume_root(r["path"]) for r in missing}
                 unmounted = {root for root in set(roots.values()) if root and not root.is_mount()}
                 gone = [r for r in missing if roots[r["id"]] not in unmounted]
-            offline = len(missing) - len(gone)
+            offline += len(missing) - len(gone)
             missing = gone
+        # Sweep after commit so a rollback or a shared hash cannot lose a live thumb.
+        require_volume()
         for row in missing:
-            if row["thumb_path"]:
-                unlink_quietly(Path(row["thumb_path"]))
-            crop_dir = config.faces_dir / str(row["id"])
-            if crop_dir.exists():
-                shutil.rmtree(crop_dir, ignore_errors=True)
             conn.execute("DELETE FROM photos WHERE id=?", (row["id"],))
             removed += 1
         conn.commit()
@@ -218,12 +228,27 @@ def restore_trash(config: AtlasConfig, ids: list[int] | None = None) -> dict[str
         original = Path(entry["original"])
         if not trashed.exists():
             result["missing"] += 1
-        elif original.exists():
+        elif original.exists() or original.is_symlink():
             result["conflicts"] += 1
             kept.append(entry)
         else:
             original.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(trashed), original)
+            try:
+                output = original.open("xb")
+            except FileExistsError:
+                result["conflicts"] += 1
+                kept.append(entry)
+                continue
+            try:
+                with output, trashed.open("rb") as source:
+                    shutil.copyfileobj(source, output)
+                    output.flush()
+                    os.fsync(output.fileno())
+                shutil.copystat(trashed, original)
+            except OSError:
+                unlink_quietly(original)
+                raise
+            trashed.unlink()
             result["restored"] += 1
     if kept:
         tmp = manifest.with_suffix(".tmp")
@@ -253,6 +278,8 @@ def delete_photos(config: AtlasConfig, ids: list[int]) -> dict[str, int]:
 
     import shutil
 
+    from .operations import require_volume
+
     clean = [int(i) for i in ids]
     conn = db.connect(config.db_path)
     files_removed = 0
@@ -270,15 +297,23 @@ def delete_photos(config: AtlasConfig, ids: list[int]) -> dict[str, int]:
                     if not src or src.is_symlink() or not src.is_file() or not row["sha1"]:
                         raise OSError("missing or unverifiable source")
                     before = src.stat()
-                    if sha1_of(src) != row["sha1"] or src.stat().st_mtime_ns != before.st_mtime_ns:
+                    digest = sha1_of(src)
+                    after = src.lstat()
+                    if (digest != row["sha1"] or not os.path.samestat(before, after)
+                            or before.st_mtime_ns != after.st_mtime_ns
+                            or before.st_size != after.st_size):
                         raise OSError("original changed since indexing")
+                    require_volume()
                     _move_to_trash(config, row["id"], src)
                     files_removed += 1
-                except OSError as exc:
+                except (OSError, ValueError) as exc:
                     print(f"warning: could not trash {src}: {exc}", file=sys.stderr)
                     failed.add(row["id"])
                     continue
-                if row["thumb_path"]:
+                if row["thumb_path"] and not conn.execute(
+                    "SELECT 1 FROM photos WHERE sha1=? AND id<>? LIMIT 1",
+                    (row["sha1"], row["id"]),
+                ).fetchone():
                     unlink_quietly(Path(row["thumb_path"]))
                 crop_dir = config.faces_dir / str(row["id"])
                 if crop_dir.exists():
@@ -336,7 +371,7 @@ def export_photos(config: AtlasConfig, ids: list[int], dest: Path | str) -> dict
             found = {
                 int(r["id"]): r
                 for r in conn.execute(
-                    f"SELECT id, path, filename FROM photos WHERE id IN ({placeholders})",
+                    f"SELECT id, path, filename, sha1 FROM photos WHERE id IN ({placeholders})",
                     clean,
                 ).fetchall()
             }
@@ -353,6 +388,8 @@ def export_photos(config: AtlasConfig, ids: list[int], dest: Path | str) -> dict
                 continue
             target = dest / (row["filename"] or src.name)
             try:
+                if row["sha1"] and sha1_of(src) != row["sha1"]:
+                    raise OSError("Original changed since indexing")
                 _copy_export(src, target, i)
                 copied += 1
             except OSError as exc:

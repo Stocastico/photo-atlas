@@ -478,6 +478,7 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
         photo = search.photo_detail(conn, photo_id)
         if photo is None:
             raise HTTPException(404, "photo not found")
+        photo["source_status"] = _source_status(conn, photo_id, Path(photo["path"]))
         return photo
 
     @app.get("/api/photos/{photo_id}/similar")
@@ -573,6 +574,23 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
         return {"ok": True, "updated": updated}
 
     # -- media ------------------------------------------------------------
+    def _source_status(conn: sqlite3.Connection, photo_id: int, path: Path) -> str:
+        try:
+            if path.is_symlink() or not path.is_file():
+                return "offline"
+            info = path.stat()
+            row = conn.execute(
+                "SELECT p.bytes, p.sha1, t.mtime_ns FROM photos p "
+                "JOIN source_times t ON p.id=t.photo_id WHERE p.id=?", (photo_id,),
+            ).fetchone()
+            if row and row["sha1"] and (
+                info.st_size != row["bytes"] or info.st_mtime_ns != row["mtime_ns"]
+            ) and metadata.sha1_of(path) != row["sha1"]:
+                return "changed"
+        except OSError:
+            return "offline"
+        return "available"
+
     def _still_source(row) -> Path | None:
         """The still-image file to derive thumb/preview variants from.
 
@@ -595,6 +613,8 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
         row = conn.execute("SELECT path FROM photos WHERE id=?", (photo_id,)).fetchone()
         if row is None or not Path(row["path"]).exists():
             raise HTTPException(404, "image not found")
+        if _source_status(conn, photo_id, Path(row["path"])) != "available":
+            raise HTTPException(409, "Original unavailable or changed since indexing")
         return FileResponse(row["path"])
 
     @app.get("/api/preview/{photo_id}")
@@ -605,6 +625,8 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
         if row is None:
             raise HTTPException(404, "image not found")
         src = _still_source(row)
+        if src and not row["is_video"] and _source_status(conn, photo_id, src) != "available":
+            src = None
         if src is None:
             # A video without a poster yet (e.g. a pre-ffmpeg row) falls back to its
             # stored thumbnail so the lightbox still shows something.
@@ -637,7 +659,7 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
         # and cached on demand from the still source (the poster, for a video).
         if size and size != config.thumb_size:
             src = _still_source(row)
-            if src is not None:
+            if src and (row["is_video"] or _source_status(conn, photo_id, src) == "available"):
                 sha1 = row["sha1"] or metadata.sha1_of(src)
                 try:
                     return _derivative(metadata.cached_resized(config.thumbs_dir, src, sha1, size))
@@ -647,7 +669,7 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
         if thumb and Path(thumb).exists():
             return _derivative(thumb)
         src = _still_source(row)
-        if src is not None:
+        if src and (row["is_video"] or _source_status(conn, photo_id, src) == "available"):
             return _derivative(src)
         raise HTTPException(404, "thumbnail not found")
 

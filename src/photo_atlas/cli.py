@@ -121,7 +121,7 @@ def _cmd_index(args) -> int:
     if stats.failed:
         return 1
     if getattr(args, "prune", False):
-        _prune_and_report(config)
+        _prune_and_report(config, root=root)
     return 0
 
 
@@ -133,8 +133,10 @@ def _cmd_cluster(args) -> int:
     return 0
 
 
-def _prune_and_report(config: AtlasConfig, *, force: bool = False) -> None:
-    result = prune_library(config, force=force)
+def _prune_and_report(
+    config: AtlasConfig, *, force: bool = False, root: Path | None = None
+) -> None:
+    result = prune_library(config, force=force, root=root)
     print(
         f"Pruned {result['removed']} photo(s) whose files are gone "
         f"({result['kept']} still present); swept {result['orphans']} "
