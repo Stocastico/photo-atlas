@@ -50,3 +50,37 @@ def test_preserve_feedback_and_invalidate_regions(config, tmp_path):
     assert conn.execute("SELECT person_id FROM faces WHERE id=?", (fid,)).fetchone()[0] == person
     assert conn.execute("SELECT COUNT(*) FROM face_negatives").fetchone()[0] == 1
     conn.close()
+
+
+def test_unavailable_source_cannot_replace_preview_or_export(config, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from photo_atlas.api import create_app
+
+    path = tmp_path / "source.jpg"
+    Image.new("RGB", (40, 40), "red").save(path)
+    indexer.index_path(config, path, backend_name="none", geocode=False)
+    client = TestClient(create_app(config))
+    raw = client.get("/api/image/1")
+    assert raw.status_code == 200
+    path.write_bytes(b"replacement")
+    assert client.get("/api/photos/1").json()["source_status"] == "changed"
+    assert client.get("/api/image/1").status_code == 409
+    assert client.get("/api/preview/1").content == client.get("/api/thumb/1").content
+    assert indexer.export_photos(config, [1], tmp_path / "export")["copied"] == 0
+    path.unlink()
+    assert client.get("/api/photos/1").json()["source_status"] == "offline"
+
+
+def test_scope_prune_does_not_remove_other_roots(config, tmp_path):
+    paths = [tmp_path / "one" / "1.jpg", tmp_path / "two" / "2.jpg"]
+    for i, path in enumerate(paths):
+        path.parent.mkdir()
+        Image.new("RGB", (40, 40), (i * 160, 0, 0)).save(path)
+        indexer.index_path(config, path, backend_name="none", geocode=False)
+        path.unlink()
+    result = indexer.prune_library(config, root=paths[0].parent)
+    assert result["removed"] == 1
+    conn = db.connect(config.db_path)
+    assert conn.execute("SELECT filename FROM photos").fetchone()[0] == "2.jpg"
+    conn.close()
