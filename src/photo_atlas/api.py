@@ -191,7 +191,7 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
     # cache them on the app. The matrix is rebuilt only when the set of embedded
     # photos changes (a concurrent `index`/`embed` run); the text encoder is built
     # once on first use (it downloads the SigLIP text model + tokenizer).
-    _semantic: dict = {"index": None, "sig": None, "encoder": None, "encoder_tried": False}
+    _semantic: dict = {"index": None, "sig": None, "encoder": None}
     # Sync endpoints run on a threadpool, so two cold requests could otherwise both
     # build the (large) matrix / load the model. One lock per cache serialises that.
     _semantic_lock = threading.Lock()
@@ -248,8 +248,7 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
 
     def _text_encoder():
         with _encoder_lock:
-            if _semantic["encoder"] is None and not _semantic["encoder_tried"]:
-                _semantic["encoder_tried"] = True
+            if _semantic["encoder"] is None:
                 try:
                     from .embed import SigLipTextEncoder
 
@@ -333,8 +332,8 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
                 # matches the residual rather than the whole frame. Decide before
                 # building the (heavier) text encoder so the no-embeddings 409 still
                 # fires for a plain semantic query on an un-embedded library.
-                region_index = _region_index(conn)
-                grounded = bool(plan.person_ids and region_index.has_any(plan.person_ids))
+                region_index = _region_index(conn) if plan.person_ids else None
+                grounded = bool(region_index is not None and region_index.has_any(plan.person_ids))
                 index = None
                 if not grounded:
                     index = _semantic_index(conn)
@@ -354,6 +353,7 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
                     )
                 query_vec = encoder.embed_text(plan.text)
                 if grounded:
+                    assert region_index is not None
                     rows, total = search.grounded_search(
                         conn, merged, query_vec, region_index, plan.person_ids,
                         top_k=config.semantic_top_k, limit=limit, offset=offset,

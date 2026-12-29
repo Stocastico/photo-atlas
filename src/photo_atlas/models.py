@@ -239,6 +239,14 @@ def _sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _download(url: str, dest: Path):
+    import shutil
+
+    with urllib.request.urlopen(url, timeout=60) as response, dest.open("wb") as fh:
+        shutil.copyfileobj(response, fh)
+        return str(dest), response.headers
+
+
 def _resolve(name: str, url: str, model_dir: Path, env: str, download: bool) -> Path:
     override = os.environ.get(env)
     if override:
@@ -249,14 +257,28 @@ def _resolve(name: str, url: str, model_dir: Path, env: str, download: bool) -> 
 
     dest = model_dir / name
     if dest.exists() and dest.stat().st_size > 0:
-        return dest
+        expected = MODEL_SHA256.get(name)
+        if expected is None or _sha256_of(dest) == expected:
+            return dest
+        if not download:
+            raise RuntimeError(f"Cached model {name} failed its checksum")
     if not download:
         raise FileNotFoundError(f"Model {name} not found in {model_dir} and download disabled")
 
     model_dir.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_suffix(dest.suffix + ".part")
-    _, headers = urllib.request.urlretrieve(url, tmp)  # noqa: S310 - trusted Zoo URL
+    from tempfile import NamedTemporaryFile
 
+    with NamedTemporaryFile(dir=model_dir, suffix=".part", delete=False) as fh:
+        tmp = Path(fh.name)
+    try:
+        _, headers = _download(url, tmp)
+        _install_download(name, tmp, dest, headers)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return dest
+
+
+def _install_download(name: str, tmp: Path, dest: Path, headers) -> None:
     # Guard against a truncated/interrupted download caching a corrupt ONNX:
     # the partial file must be non-trivial and, when the server reports a
     # Content-Length, match it exactly. On any mismatch, discard and fail.
@@ -278,7 +300,6 @@ def _resolve(name: str, url: str, model_dir: Path, env: str, download: bool) -> 
             "models.MODEL_SHA256."
         )
     tmp.replace(dest)
-    return dest
 
 
 def ensure_yunet(model_dir: Path, download: bool = True) -> Path:

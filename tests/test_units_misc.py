@@ -208,7 +208,7 @@ def test_models_rejects_truncated_download(monkeypatch, tmp_path):
         Path(filename).write_bytes(b"<html>error</html>")
         return filename, _FakeHeaders({"Content-Length": "18"})
 
-    monkeypatch.setattr(models.urllib.request, "urlretrieve", fake)
+    monkeypatch.setattr(models, "_download", fake)
     with pytest.raises(RuntimeError, match="incomplete"):
         models._resolve("m.onnx", models.YUNET_URL, tmp_path, "NOPE_ENV", download=True)
     assert not (tmp_path / "m.onnx").exists()  # nothing cached
@@ -222,7 +222,7 @@ def test_models_rejects_content_length_mismatch(monkeypatch, tmp_path):
         Path(filename).write_bytes(b"x" * 60_000)
         return filename, _FakeHeaders({"Content-Length": "99999"})  # lies about size
 
-    monkeypatch.setattr(models.urllib.request, "urlretrieve", fake)
+    monkeypatch.setattr(models, "_download", fake)
     with pytest.raises(RuntimeError, match="incomplete"):
         models._resolve("m.onnx", models.YUNET_URL, tmp_path, "NOPE_ENV", download=True)
 
@@ -236,7 +236,7 @@ def test_models_accepts_complete_download(monkeypatch, tmp_path):
         Path(filename).write_bytes(payload)
         return filename, _FakeHeaders({"Content-Length": str(len(payload))})
 
-    monkeypatch.setattr(models.urllib.request, "urlretrieve", fake)
+    monkeypatch.setattr(models, "_download", fake)
     got = models._resolve("m.onnx", models.YUNET_URL, tmp_path, "NOPE_ENV", download=True)
     assert got.exists() and got.read_bytes() == payload
 

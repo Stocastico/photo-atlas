@@ -57,8 +57,8 @@ No photos handy? Generate a synthetic, geotagged demo library and explore the wh
 
 ```bash
 uv sync                 # set up the environment (see Installation)
-uv run photo-atlas demo # paint & index ~20 cartoon photos with EXIF dates, GPS & 3 recurring "people"
-uv run photo-atlas serve # open http://127.0.0.1:8000
+uv run photo-atlas --home .atlas-demo demo # paint & index ~20 cartoon photos with EXIF dates, GPS & 3 recurring "people"
+uv run photo-atlas --home .atlas-demo serve # open http://127.0.0.1:8000
 ```
 
 The demo exercises filtering, clustering, naming, the map, Memories and Trips
@@ -182,7 +182,7 @@ tab. Useful flags:
   **manual face names are preserved**).
 - `--faces {auto,arcface,yunet,sface,dlib,synthetic,none}` — face backend
   (default `auto` → YuNet + ArcFace R100).
-- `--workers N` — decode/detect across N worker processes (default = CPU count;
+- `--workers N` — decode/detect across N worker processes (default = up to two workers;
   `--workers 1` for serial). Every database write still funnels through one
   connection, so there's no contention.
 
