@@ -216,9 +216,9 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
     _faces: dict = {"index": None, "sig": None}
     _faces_lock = threading.Lock()
 
-    def _face_signature(conn: sqlite3.Connection) -> tuple[int, int]:
+    def _face_signature(conn: sqlite3.Connection) -> tuple[int, int, str]:
         row = conn.execute(db.FACE_SIGNATURE_SQL).fetchone()
-        return int(row[0]), int(row[1])
+        return int(row[0]), int(row[1]), str(db.get_meta(conn, "face_vectors_version"))
 
     def _face_index(conn: sqlite3.Connection):
         sig = _face_signature(conn)
@@ -440,9 +440,9 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
         # same-origin write guard; the UI gates it behind an explicit confirm,
         # separate from the reversible "hide" action.
         # ``indexer.delete_photos`` opens its own connection (it also sweeps files).
-        from . import indexer
-
         from filelock import Timeout
+
+        from . import indexer
 
         try:
             result = indexer.delete_photos(config, payload.ids)

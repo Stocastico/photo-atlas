@@ -71,6 +71,7 @@ class IndexStats:
     #: Video files seen during the walk. Not indexed (no still-image pipeline),
     #: but counted so they're reported instead of silently dropped.
     videos: int = 0
+    videos_indexed: int = 0
     #: Files skipped because a byte-identical copy (same SHA-1) was already
     #: indexed under a different path.
     duplicates: int = 0
@@ -197,6 +198,7 @@ class _PreparedPhoto:
     #: were requested). Carried as raw float32 bytes so it crosses a process boundary.
     #: ``_Bytes`` is the builtin ``bytes`` aliased so the ``bytes`` field above
     #: doesn't shadow it as a type within this class body.
+    detection_ran: bool = True
     embedding_blob: _Bytes | None = None
     embed_dim: int | None = None
     #: Perceptual hash (dHash, hex) for near-duplicate / burst grouping. Always
@@ -449,6 +451,7 @@ def _prepare_photo(
         scene_scores=scene_scores,
         thumb_path=str(thumb_path),
         faces=faces,
+        detection_ran=backend is not None,
         embedding_blob=db.embedding_to_blob(embedding),
         embed_dim=None if embedding is None else int(embedding.shape[0]),
         phash=phash,
@@ -512,27 +515,44 @@ def _carry_human_labels(
     """
 
     old = conn.execute(
-        "SELECT person_id, confidence, bbox_x, bbox_y, bbox_w, bbox_h FROM faces "
-        "WHERE photo_id=? AND person_id IS NOT NULL AND confidence >= 1.0",
+        "SELECT * FROM faces WHERE photo_id=? AND ((person_id IS NOT NULL AND "
+        "confidence>=1.0) OR EXISTS(SELECT 1 FROM face_negatives n WHERE n.face_id=faces.id))",
         (photo_id,),
     ).fetchall()
-    if not old or not face_rows:
+    if not old:
         return face_rows
     old_items = [
-        {
-            "person_id": r["person_id"],
-            "confidence": r["confidence"],
-            "bbox": (r["bbox_x"], r["bbox_y"], r["bbox_w"], r["bbox_h"]),
-        }
+        {**dict(r), "bbox": (r["bbox_x"], r["bbox_y"], r["bbox_w"], r["bbox_h"])}
         for r in old
     ]
     new_bboxes = [
         (r["bbox_x"], r["bbox_y"], r["bbox_w"], r["bbox_h"]) for r in face_rows
     ]
-    for ni, item in _match_human_labels(old_items, new_bboxes, threshold=threshold).items():
-        face_rows[ni]["person_id"] = item["person_id"]
-        face_rows[ni]["confidence"] = item["confidence"]
+    matched = _match_human_labels(old_items, new_bboxes, threshold=threshold)
+    if len(matched) != len(old_items):
+        raise ValueError("Re-detection would discard human feedback; keeping prior faces")
+    for ni, item in matched.items():
+        face = face_rows[ni]
+        face["id"] = item["id"]
+        face["person_id"] = item["person_id"]
+        face["confidence"] = item["confidence"]
+        if face.get("region_embedding") is None:
+            face["region_embedding"] = item["region_embedding"]
+            face["region_dim"] = item["region_dim"]
     return face_rows
+
+
+def _store_source(conn: sqlite3.Connection, record: dict) -> int:
+    """A replacement gets a fresh ID so stale UI actions cannot target it."""
+    old = conn.execute("SELECT id, sha1 FROM photos WHERE path=?", (record["path"],)).fetchone()
+    if old and old["sha1"] and old["sha1"] != record["sha1"]:
+        conn.execute("DELETE FROM photos WHERE id=?", (old["id"],))
+    pid = db.upsert_photo(conn, record)
+    conn.execute(
+        "INSERT OR REPLACE INTO source_times VALUES (?,?)",
+        (pid, Path(record["path"]).stat().st_mtime_ns),
+    )
+    return pid
 
 
 def _commit_prepared(
@@ -571,7 +591,7 @@ def _commit_prepared(
         "thumb_path": prepared.thumb_path,
         "indexed_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
-    photo_id = db.upsert_photo(conn, record)
+    photo_id = _store_source(conn, record)
     if prepared.embedding_blob is not None:
         # Route through the db helper so the embeddings_version bump fires here too
         # (a raw UPDATE would skip it, leaving a live server's semantic cache stale
@@ -584,17 +604,15 @@ def _commit_prepared(
     db.set_phash(conn, photo_id, prepared.phash)
     db.set_tint(conn, photo_id, prepared.tint)
 
-    face_rows = []
-    for i, face in enumerate(prepared.faces):
-        crop_path = config.faces_dir / f"{photo_id}" / f"face_{i}.jpg"
-        crop_saved = False
-        if face.crop_jpeg is not None:
-            try:
-                crop_path.parent.mkdir(parents=True, exist_ok=True)
-                crop_path.write_bytes(face.crop_jpeg)
-                crop_saved = True
-            except Exception:
-                crop_saved = False
+    if not prepared.detection_ran:
+        conn.execute(
+            "UPDATE photos SET face_count=(SELECT COUNT(*) FROM faces WHERE photo_id=?) "
+            "WHERE id=?", (photo_id, photo_id),
+        )
+        return photo_id
+
+    face_rows: list[dict] = []
+    for face in prepared.faces:
         if face.person_id is not None and stats is not None:
             stats.recognized += 1
         x, y, w, h = face.bbox
@@ -605,7 +623,7 @@ def _commit_prepared(
                 "bbox_x": x, "bbox_y": y, "bbox_w": w, "bbox_h": h,
                 "dim": face.dim,
                 "embedding": face.embedding_blob,
-                "crop_path": str(crop_path) if crop_saved else None,
+                "crop_path": None,
                 "confidence": face.confidence,
                 "region_embedding": face.region_embedding_blob,
                 "region_dim": face.region_dim,
@@ -616,6 +634,18 @@ def _commit_prepared(
     # Carry any prior manual naming onto the re-detected faces before the blanket
     # replace, so `index --recompute` doesn't discard the user's assignments.
     _carry_human_labels(conn, photo_id, face_rows)
+    for i, face in enumerate(prepared.faces):
+        crop_path = config.faces_dir / f"{photo_id}" / f"face_{i}.jpg"
+        crop_saved = False
+        if face.crop_jpeg is not None:
+            try:
+                crop_path.parent.mkdir(parents=True, exist_ok=True)
+                crop_path.write_bytes(face.crop_jpeg)
+                crop_saved = True
+            except Exception:
+                crop_saved = False
+        if crop_saved:
+            face_rows[i]["crop_path"] = str(crop_path)
     db.replace_faces(conn, photo_id, face_rows)
     if stats is not None:
         stats.faces += len(face_rows)
@@ -726,7 +756,7 @@ def index_video(
         "thumb_path": str(thumb_path),
         "indexed_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
-    photo_id = db.upsert_photo(conn, record)
+    photo_id = _store_source(conn, record)
     # ``is_video`` lives outside PHOTO_COLUMNS (like ``favorite``) so a photo
     # re-index never touches it; set it explicitly for the video row here.
     conn.execute("UPDATE photos SET is_video=1 WHERE id=?", (photo_id,))
@@ -900,7 +930,18 @@ def _index_parallel(
                         geocoder.lookup(prepared.lat, prepared.lon)
                         if geocoder is not None else None
                     )
-                    _commit_prepared(conn, config, prepared, place, stats)
+                    if not conn.in_transaction:
+                        conn.execute("BEGIN")
+                    conn.execute("SAVEPOINT photo")
+                    try:
+                        _commit_prepared(conn, config, prepared, place, stats)
+                    except Exception as exc:
+                        conn.execute("ROLLBACK TO photo")
+                        stats.add_error(path_str, exc)
+                        submit_one()
+                        continue
+                    finally:
+                        conn.execute("RELEASE photo")
                     stats.indexed += 1
                     since_commit += 1
                     if since_commit >= commit_every:
@@ -985,12 +1026,16 @@ def index_path(
     try:
         enrollment = _load_enrollment(conn, config.min_face_quality)
         existing = {
-            r["path"] for r in conn.execute("SELECT path FROM photos").fetchall()
+            r["path"]: r for r in conn.execute(
+                "SELECT p.id,p.path,p.sha1,p.bytes,t.mtime_ns FROM photos p "
+                "LEFT JOIN source_times t ON p.id=t.photo_id"
+            )
         }
-        seen_sha1 = {
-            r["sha1"]
-            for r in conn.execute("SELECT sha1 FROM photos WHERE sha1 IS NOT NULL")
-        }
+        by_hash: dict[str, list[str]] = {}
+        for name, row in existing.items():
+            if row["sha1"]:
+                by_hash.setdefault(row["sha1"], []).append(name)
+        seen_sha1 = set(by_hash)
         # Never ingest our own generated derivatives (thumbs / face crops /
         # previews / models) if a library dir happens to sit inside the indexed
         # tree. Scoped to those dirs so e.g. the demo's photos under home still index.
@@ -1015,17 +1060,45 @@ def index_path(
             was skipped/duplicated/failed (counters are bumped as a side effect).
             """
 
-            if not recompute and str(resolved) in existing:
-                stats.skipped += 1
-                return None
+            old = existing.get(str(resolved))
             try:
+                info = resolved.stat()
+                if (old and not recompute and old["bytes"] == info.st_size
+                        and old["mtime_ns"] == info.st_mtime_ns):
+                    stats.skipped += 1
+                    return None
                 sha1 = sha1_of(path)
-            except Exception as exc:
+            except OSError as exc:
                 stats.add_error(path, exc)
                 return None
-            if not recompute and sha1 in seen_sha1:
-                stats.duplicates += 1
+            if old and not recompute:
+                if old["sha1"] and old["sha1"] != sha1:
+                    stats.add_error_text(path, "File replaced. Review before --recompute "
+                                         "(resets labels and favorites for this path).")
+                else:
+                    conn.execute("INSERT OR REPLACE INTO source_times VALUES (?,?)",
+                                 (old["id"], info.st_mtime_ns))
+                    conn.commit()
+                    stats.skipped += 1
                 return None
+            if not old and sha1 in seen_sha1:
+                matches = by_hash.get(sha1, [])
+                if len(matches) == 1:
+                    previous = Path(matches[0])
+                    from .housekeeping import volume_root
+
+                    volume = volume_root(str(previous))
+                    if (not previous.exists() and previous.is_relative_to(root.resolve())
+                            and (volume is None or volume.is_mount())):
+                        conn.execute("UPDATE photos SET path=?,filename=? WHERE path=?",
+                                     (str(resolved), nfc(resolved.name), str(previous)))
+                        conn.commit()
+                        by_hash[sha1] = [str(resolved)]
+                        stats.skipped += 1
+                        return None
+                if not recompute:
+                    stats.duplicates += 1
+                    return None
             seen_sha1.add(sha1)
             return sha1
 
@@ -1081,9 +1154,10 @@ def index_path(
                         enrollment=enrollment, stats=stats, sha1=sha1,
                         image_encoder=image_encoder,
                     )
-                    stats.indexed += 1
                     conn.commit()
+                    stats.indexed += 1
                 except Exception as exc:
+                    conn.rollback()
                     stats.add_error(path, exc)
                 if progress is not None:
                     progress(path, stats)
@@ -1096,7 +1170,9 @@ def index_path(
             try:
                 index_video(conn, config, path, sha1=sha1, geocoder=geocoder, stats=stats)
                 conn.commit()
+                stats.videos_indexed += 1
             except Exception as exc:
+                conn.rollback()
                 stats.add_error(path, exc)
             if progress is not None:
                 progress(path, stats)

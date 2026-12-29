@@ -96,6 +96,8 @@ def _cmd_index(args) -> int:
         print(f"Full list of {len(stats.error_log)} error(s): {log}", file=sys.stderr)
     if stats.faces:
         print("Tip: run `photo-atlas cluster` then name people in the web UI.")
+    if stats.failed:
+        return 1
     if getattr(args, "prune", False):
         _prune_and_report(config)
     return 0
