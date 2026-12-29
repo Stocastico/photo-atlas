@@ -217,17 +217,53 @@ def find_burst_groups(
     so the UI can offer to keep it and hide/delete the rest). Returned newest-first.
     """
 
+    return burst_page(
+        conn, max_distance=max_distance, max_gap_seconds=max_gap_seconds, min_group=min_group
+    )["groups"]
+
+
+def burst_page(
+    conn: sqlite3.Connection, *, max_distance: int, max_gap_seconds: float,
+    min_group: int, limit: int | None = None, offset: int = 0,
+) -> dict:
+    """Read group membership and page metadata from the same SQLite snapshot."""
+    conn.execute("SAVEPOINT burst_read")
+    try:
+        clusters = _burst_members(conn, max_distance, max_gap_seconds, min_group)
+        count = len(clusters)
+        redundant = sum(len(ids) - 1 for ids in clusters)
+        page = clusters[offset:None if limit is None else offset + limit]
+        selected = [pid for ids in page for pid in ids]
+        photos = {}
+        for start in range(0, len(selected), 500):
+            batch = selected[start:start + 500]
+            marks = ",".join("?" for _ in batch)
+            for row in conn.execute(
+                f"SELECT {_LIST_COLUMNS} FROM photos p WHERE p.id IN ({marks})", batch
+            ):
+                photos[row["id"]] = dict(row)
+        groups = []
+        for ids in page:
+            members = sorted((photos[i] for i in ids), key=_cover_score, reverse=True)
+            groups.append({"count": len(ids), "cover_id": members[0]["id"], "photos": members})
+        return {"count": count, "redundant": redundant, "groups": groups}
+    finally:
+        conn.execute("RELEASE burst_read")
+
+
+def _burst_members(
+    conn: sqlite3.Connection, max_distance: int, max_gap_seconds: float, min_group: int,
+) -> list[list[int]]:
     from collections import deque
 
     rows = conn.execute(
-        f"SELECT {_LIST_COLUMNS}, p.phash AS phash FROM photos p "
+        "SELECT p.id, p.taken_at, p.phash FROM photos p "
         "WHERE p.phash IS NOT NULL AND p.taken_at IS NOT NULL AND p.hidden = 0 "
         "AND COALESCE(p.taken_source,'') NOT IN ('folder','mtime') "
         "AND NOT (COALESCE(p.taken_source,'')='filename' AND time(p.taken_at)='00:00:00') "
         "ORDER BY p.taken_at ASC, p.id ASC"
     )
 
-    photos: dict[int, dict] = {}
     latest: dict[int, int] = {}
     parent: dict[int, int] = {}
 
@@ -245,15 +281,13 @@ def find_burst_groups(
             parent[rb] = ra
 
     window: deque[tuple[int, int, _dt.datetime]] = deque()
-    for raw in rows:
-        row = dict(raw)
+    for row in rows:
         try:
-            phash = int(row.pop("phash"), 16)
+            phash = int(row["phash"], 16)
         except ValueError:
             continue
         pid = int(row["id"])
-        dt = _parse_taken_at(row.get("taken_at"))
-        photos[pid] = row
+        dt = _parse_taken_at(row["taken_at"])
         parent[pid] = pid
         if dt is None:  # malformed timestamp: keep as a singleton, never groups
             continue
@@ -272,25 +306,9 @@ def find_burst_groups(
         latest[phash] = pid
         window.append((pid, phash, dt))
 
+    # Dict insertion order follows the chronological query. Walking backwards
+    # visits groups by newest member, with the photo ID breaking ties.
     components: dict[int, list[int]] = {}
-    for pid in parent:
+    for pid in reversed(parent):
         components.setdefault(find(pid), []).append(pid)
-
-    groups: list[dict] = []
-    for member_ids in components.values():
-        if len(member_ids) < min_group:
-            continue
-        members = sorted(
-            (photos[i] for i in member_ids), key=_cover_score, reverse=True
-        )
-        groups.append(
-            {
-                "count": len(members),
-                "cover_id": members[0]["id"],
-                "photos": members,
-            }
-        )
-    # Newest-first by the group's latest capture time (its first chronological
-    # member is the lowest id; use the max taken_at across members).
-    groups.sort(key=lambda g: max(p["taken_at"] for p in g["photos"]), reverse=True)
-    return groups
+    return [ids for ids in components.values() if len(ids) >= min_group]

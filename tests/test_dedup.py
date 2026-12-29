@@ -352,3 +352,21 @@ def test_mixed_camera_and_video_offsets_do_not_break_groups(tmp_path):
     assert search.find_burst_groups(conn)[0]["count"] == 2
     assert search.detect_trips(conn, min_photos=2)[0]["count"] == 2
     conn.close()
+
+
+def test_burst_pages_preserve_totals_and_order(tmp_path):
+    cfg = AtlasConfig(home=tmp_path / "lib").ensure_dirs()
+    conn = db.connect(cfg.db_path)
+    for day in (1, 2, 3):
+        for i in range(2):
+            _insert(conn, f"/{day}_{i}.jpg", f"2022-01-{day:02d}T12:00:00", "0" * 16)
+    conn.commit()
+    conn.close()
+    client = _client(cfg)
+    first = client.get("/api/duplicates?limit=2").json()
+    last = client.get("/api/duplicates?limit=2&offset=2").json()
+    assert first["count"] == last["count"] == 3
+    assert first["redundant"] == last["redundant"] == 3
+    assert len(first["groups"]) == 2 and len(last["groups"]) == 1
+    assert first["groups"] + last["groups"] == client.get("/api/duplicates").json()["groups"]
+    assert last["groups"][0]["photos"][0]["taken_at"].startswith("2022-01-01")

@@ -75,22 +75,28 @@ async function dupAction(section, action) {
   renderDuplicates(); // groups shift once members are removed/hidden
 }
 
-export async function renderDuplicates() {
+let currentPage;
+export async function renderDuplicates(offset = 0) {
   const wrap = $("#duplicates");
   if (!wrap) return;
+  currentPage?.abort();
+  const request = new AbortController();
+  currentPage = request;
   let data;
-  try { data = await api("/api/duplicates"); }
-  catch (e) { return; }
-
-  wrap.innerHTML = "";
-  const groups = (data && data.groups) || [];
-  $("#duplicates-empty").style.display = groups.length ? "none" : "block";
+  try {
+    data = await api(`/api/duplicates?limit=20&offset=${offset}`, { signal: request.signal });
+  } catch (_) { return; }
+  if (request !== currentPage) return;
+  if (!offset) wrap.replaceChildren();
+  const groups = data.groups;
+  const count = data.count ?? groups.length;
+  $("#duplicates-empty").style.display = count ? "none" : "block";
   const summary = $("#dup-summary");
   if (summary) {
-    summary.textContent = groups.length
-      ? `${groups.length} set${groups.length === 1 ? "" : "s"} · ${data.redundant} other shot${data.redundant === 1 ? "" : "s"}`
-      : "";
+    summary.textContent = italian ? `${count} gruppi · ${count + data.redundant} foto`
+      : `${count} sets · ${count + data.redundant} photos`;
   }
+  wrap.querySelector(".more-duplicates")?.remove();
 
   for (const g of groups) {
     const sec = document.createElement("section");
@@ -141,5 +147,13 @@ export async function renderDuplicates() {
     }
     sec.appendChild(strip);
     wrap.appendChild(sec);
+  }
+  const next = offset + groups.length;
+  if (groups.length && next < count) {
+    const more = document.createElement("button");
+    more.className = "ghost more-duplicates";
+    more.textContent = italian ? "Altri gruppi" : "More groups";
+    more.onclick = () => renderDuplicates(next);
+    wrap.appendChild(more);
   }
 }

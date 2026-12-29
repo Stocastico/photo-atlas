@@ -158,7 +158,7 @@ const ok = (cond, msg) => {
   await page.goto(base, { waitUntil: "networkidle" });
   ok(await page.textContent("#tab-photos") === "Foto", "Italian gallery controls");
   const pair = (await (await page.request.get(base + "/api/photos?limit=2")).json()).photos;
-  await page.route("**/api/duplicates", route => route.fulfill({ json: {
+  await page.route("**/api/duplicates?*", route => route.fulfill({ json: {
     groups: [{ photos: pair, count: 2, cover_id: pair[0].id }], redundant: 1
   }}));
   await page.click("#tab-duplicates");
