@@ -121,6 +121,40 @@ def map_points(
     return [dict(r) for r in rows]
 
 
+def map_cells(
+    conn: sqlite3.Connection, filters: dict[str, Any], *,
+    west: float, east: float, south: float, north: float,
+    cell: int | None = None, offset: int = 0,
+) -> list[dict]:
+    """Group visible locations into at most 40 x 24 cells, including across 180°."""
+    where, params = _where(filters)
+    glue = " AND " if where else " WHERE "
+    if east <= west or north <= south:
+        raise ValueError("Invalid map bounds")
+    # Normalize to the visible copy of the world. Longitude is unwrapped in
+    # the result so markers remain on screen while crossing the date line.
+    sql = (
+        "WITH visible AS (SELECT p.id,p.lat,CASE WHEN p.lon < ? THEN p.lon + 360 "
+        "ELSE p.lon END AS x FROM photos p"
+        f"{where}{glue}p.lat BETWEEN ? AND ? AND p.lon BETWEEN -180 AND 180) "
+        ", bins AS (SELECT id,lat,x, "
+        "MIN(39, CAST((x-?)*40.0/? AS INTEGER)) + "
+        "40*MIN(23, CAST((lat-?)*24.0/? AS INTEGER)) AS cell "
+        "FROM visible WHERE x BETWEEN ? AND ?) "
+    )
+    args = [west, *params, south, north, west, east - west, south, north - south, west, east]
+    if cell is not None:
+        sql += "SELECT id FROM bins WHERE cell=? ORDER BY id DESC LIMIT 20 OFFSET ?"
+        args.extend([cell, offset])
+    else:
+        sql += (
+            "SELECT cell,MAX(id) AS id,AVG(lat) AS lat,AVG(x) AS lon,COUNT(*) AS n "
+            ",MIN(lat) AS south, MAX(lat) AS north, MIN(x) AS west, MAX(x) AS east "
+            "FROM bins GROUP BY cell"
+        )
+    return [dict(row) for row in conn.execute(sql, args)]
+
+
 def photo_detail(conn: sqlite3.Connection, photo_id: int) -> dict | None:
     # Explicit columns: ``SELECT *`` would drag in the binary embedding (not JSON-encodable,
     # so every photo with an embedding 500'd in the lightbox) and the perceptual hash.

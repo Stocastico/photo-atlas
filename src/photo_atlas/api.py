@@ -473,6 +473,27 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
         points = search.map_points(conn, filters, limit=limit + 1)
         return {"points": points[:limit], "truncated": len(points) > limit}
 
+    @app.get("/api/map/cells")
+    def api_cells(
+        west: float = Query(-180, ge=-180, le=180),
+        east: float = Query(180, ge=-180, le=540),
+        south: float = Query(-90, ge=-90, le=90),
+        north: float = Query(90, ge=-90, le=90),
+        cell: int | None = Query(None, ge=0, le=959),
+        offset: int = Query(0, ge=0),
+        conn: sqlite3.Connection = Depends(get_conn),
+        filters: dict = Depends(common_filters),
+    ):
+        if east <= west or north <= south or east - west > 360:
+            raise HTTPException(422, "Invalid map bounds")
+        cells = search.map_cells(
+            conn, filters, west=west, east=east, south=south, north=north,
+            cell=cell, offset=offset,
+        )
+        if cell is not None:
+            return {"photos": cells}
+        return {"points": cells, "total": sum(cell["n"] for cell in cells)}
+
     @app.get("/api/photos/{photo_id}")
     def api_photo(photo_id: int, conn: sqlite3.Connection = Depends(get_conn)):
         photo = search.photo_detail(conn, photo_id)

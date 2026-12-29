@@ -372,3 +372,10 @@ button.select-check { padding: 0; cursor: pointer; }
   .comparison > div { grid-template-columns: minmax(0, 1fr); }
   .comparison img { height: 27dvh; }
 }
+.location-count { display: grid; place-items: center; border-radius: 50%;
+  background: #245bb0; border: 2px solid #fff; color: white; font: bold 13px system-ui; }
+.map-pop { border: 0; background: transparent; padding: 0; }
+.location-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px,1fr));
+                   margin: 12px 0; gap: 6px; }
+.location-photos button { border: 0; cursor: pointer; padding: 0; background: transparent; }
+.location-photos img { display: block; height: 140px; object-fit: cover; }
