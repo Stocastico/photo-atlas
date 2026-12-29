@@ -104,3 +104,38 @@ def test_api_export_rejects_empty_dest(tmp_path):
         "/api/photos/export", json={"ids": [ids["a.jpg"]], "dest": "   "}
     )
     assert resp.status_code == 400
+
+
+def test_repeated_export_preserves_existing_files(tmp_path):
+    config, src, ids = _library(tmp_path)
+    dest = tmp_path / "out"
+    dest.mkdir()
+    pid = ids["a.jpg"]
+    existing = {"a.jpg": b"first", f"a_{pid}.jpg": b"second"}
+    for name, data in existing.items():
+        (dest / name).write_bytes(data)
+    for _ in range(2):
+        assert indexer.export_photos(config, [pid], dest)["copied"] == 1
+    for name, data in existing.items():
+        assert (dest / name).read_bytes() == data
+    copies = [p for p in dest.iterdir() if p.name not in existing]
+    assert len(copies) == 2
+    assert all(p.read_bytes() == (src / "a.jpg").read_bytes() for p in copies)
+
+
+def test_failed_copy_removes_only_partial_export(tmp_path, monkeypatch):
+    import shutil
+
+    config, _, ids = _library(tmp_path)
+    dest = tmp_path / "out"
+    dest.mkdir()
+    (dest / "a.jpg").write_bytes(b"keep")
+
+    def fail(source, output):
+        output.write(b"partial")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(shutil, "copyfileobj", fail)
+    result = indexer.export_photos(config, [ids["a.jpg"]], dest)
+    assert result == {"requested": 1, "copied": 0, "missing": 1}
+    assert [p.read_bytes() for p in dest.iterdir()] == [b"keep"]
