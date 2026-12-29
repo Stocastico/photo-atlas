@@ -314,3 +314,50 @@ kbd { font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 4px; back
 .lb-help-card dt { color: var(--accent); font-weight: 600; white-space: nowrap; }
 .lb-help-card dd { margin: 0; color: var(--muted); }
 a { color: var(--accent); }
+
+/* Keep horizontal scrolling inside the view tabs, even at phone widths. */
+main, .tabbar, .search-wrap { min-width: 0; }
+.tabbar { overflow-x: auto; }
+.tab { flex: none; white-space: nowrap; }
+.toolbar, .trip-head, .selection-bar { flex-wrap: wrap; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#filter-toggle { display: none; }
+.card-open { position: absolute; inset: 0; border: 0; background: transparent; cursor: pointer; }
+.card-open:focus-visible { outline-offset: -3px; }
+button.select-check { padding: 0; cursor: pointer; }
+#map { background: var(--panel-2); height: calc(100dvh - 170px); min-height: 270px; }
+@media (max-width: 960px) {
+  header { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+  .tabbar { order: 4; width: 100%; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  #filter-toggle { display: inline-block; }
+  aside { display: none; position: static; height: auto; max-height: 45dvh;
+          border: 0; border-bottom: 1px solid var(--border); }
+  aside.expanded { display: block; }
+  main { padding: 12px 10px 60px; }
+  .toolbar { gap: 8px; }
+  .toolbar .spacer { display: none; }
+  #result-count { width: 100%; }
+  .toolbar label { font-size: 12px; }
+  .toolbar select { max-width: 38vw; min-height: 36px; }
+  .tab, .chip, #filter-toggle { min-height: 40px; }
+  #search { font-size: 16px; }
+  #map { height: 55dvh; }
+}
+@media (max-width: 640px) {
+  .search-wrap { width: 100%; }
+  #search { flex: 1; min-width: 0; max-width: none; }
+  .toolbar label { display: grid; gap: 4px; }
+  .toolbar select { max-width: 43vw; }
+}
+@media (hover: none), (pointer: coarse) {
+  .card .star, .card .select-check { opacity: 1; width: 44px; height: 44px; }
+}
+@media (max-width: 720px) {
+  .lb-inner { grid-template-columns: minmax(0, 1fr); grid-template-rows: 48dvh minmax(0, 1fr);
+              height: 85dvh; }
+  .lb-img img, .lb-img video { max-height: 48dvh; }
+  .lb-side { overflow-wrap: anywhere; }
+  .lb-tools { top: 8px; left: 10px; }
+  .lb-nav { top: 35%; }
+}

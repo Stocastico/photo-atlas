@@ -6,6 +6,7 @@ import { toast } from "./util.js";
 // on, back/forward navigation, switching views) then skips the ~11-query
 // /api/facets round-trip. Any mutating request (assign/rename/merge/…) can
 // change the counts, so it clears the cache (see api()).
+let revision = 0;
 export const facetCache = new Map();
 export const FACET_CACHE_CAP = 50;
 
@@ -17,6 +18,7 @@ export async function api(url, opts) {
   try {
     res = await fetch(url, opts);
   } catch (e) {
+    if (opts?.signal?.aborted) throw e;
     toast("Network error — is the server still running?");
     throw e;
   }
@@ -28,7 +30,7 @@ export async function api(url, opts) {
   }
   // A successful write may shift facet counts (e.g. naming a cluster), so drop
   // the cached facet payloads rather than show stale numbers.
-  if (opts && opts.method && opts.method !== "GET") facetCache.clear();
+  if (opts && opts.method && opts.method !== "GET") { revision++; facetCache.clear(); }
   try {
     return await res.json();
   } catch (_) {
@@ -41,8 +43,9 @@ export async function api(url, opts) {
 export async function fetchFacets(key) {
   let f = facetCache.get(key);
   if (!f) {
+    const version = revision;
     f = await api("/api/facets?" + key);
-    if (f) {
+    if (f && version === revision) {
       if (facetCache.size >= FACET_CACHE_CAP) facetCache.clear();
       facetCache.set(key, f);
     }

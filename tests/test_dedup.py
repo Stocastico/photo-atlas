@@ -324,3 +324,13 @@ def test_delete_moves_to_trash_and_empty_trash_purges(tmp_path):
 
     assert indexer.empty_trash(config) == 1
     assert not config.trash_dir.exists() or not list(config.trash_dir.iterdir())
+
+
+def test_synthetic_timestamps_are_not_bursts(tmp_path):
+    conn = db.connect(tmp_path / "s.db")
+    for source in ("folder", "filename", "mtime"):
+        for i in range(3):
+            _insert(conn, f"/{source}{i}.jpg", "2020-01-01T00:00:00", "0" * 16,
+                    taken_source=source)
+    assert search.find_burst_groups(conn) == []
+    conn.close()

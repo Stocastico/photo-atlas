@@ -115,7 +115,7 @@ def map_points(
     sql = (
         "SELECT p.id, p.lat, p.lon, substr(p.taken_at, 1, 4) AS year "
         f"FROM photos p{where}{glue}p.lat IS NOT NULL AND p.lon IS NOT NULL "
-        "LIMIT ?"
+        "ORDER BY p.taken_at DESC, p.id DESC LIMIT ?"
     )
     rows = conn.execute(sql, [*params, int(limit)]).fetchall()
     return [dict(r) for r in rows]

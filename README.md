@@ -225,8 +225,8 @@ filter sidebar on the left and seven tabs across the top.
   years, one film-strip per year ("3 years ago"). Pick any date.
 - **Trips** — auto-detected trips (contiguous runs split on capture-time gaps and big
   GPS jumps), each labelled by place with a "Browse all →" into the grid.
-- **Duplicates** — near-identical shots grouped into bursts. Each set pre-keeps a
-  best-of-N cover (★) and selects the rest for **Hide** (reversible) or **Delete**
+- **Duplicates** — near-identical shots grouped into bursts. Each set suggests a
+  cover (★). Select individual photos for **Hide** (reversible) or **Delete**
   (behind a confirm: moves the originals to the library's trash; `photo-atlas restore` puts
   them back, `photo-atlas empty-trash` deletes them for good).
 - **Map** — an interactive Leaflet map of your geotagged photos, respecting the
@@ -473,8 +473,9 @@ Everything runs locally. Photos, faces, embeddings and the catalog all live unde
 `~/.photo_atlas` and never leave your machine — there are no accounts, no cloud and no
 telemetry. The only network access is **on demand**: model weights are downloaded once
 on first use (and can be pre-staged for air-gapped machines, see
-[Models](#models-downloaded-on-first-use)), and the **Map** tab fetches OpenStreetMap
-basemap tiles — only tile coordinates are requested; no photo or location data is uploaded.
+[Models](#models-downloaded-on-first-use)), and the **Map** tab shows local markers by default.
+Enabling OpenStreetMap tiles shares your IP and the approximate area viewed
+with the tile provider. It does not send your photos.
 
 ## License
 

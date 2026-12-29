@@ -23,10 +23,15 @@ export async function renderMap() {
   if (!window.L) { toast("Map library failed to load."); return; }
   ensureLeafletIcons();
   if (!_map) {
-    _map = L.map("map", { worldCopyJump: true }).setView([20, 0], 2);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    _map = L.map("map", { worldCopyJump: true, maxZoom: 19 }).setView([20, 0], 2);
+    const tiles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19, attribution: "© OpenStreetMap contributors",
-    }).addTo(_map);
+    });
+    tiles.on("tileerror", () => { $("#map-status").textContent = "Map tiles unavailable. Photo markers still work."; });
+    $("#map-online").onchange = (event) => {
+      if (event.target.checked) tiles.addTo(_map);
+      else _map.removeLayer(tiles);
+    };
   }
   // The container was display:none until the tab opened; re-measure it.
   setTimeout(() => _map && _map.invalidateSize(), 0);
@@ -35,6 +40,9 @@ export async function renderMap() {
   try { data = await api("/api/map?" + filterParams().toString()); }
   catch (e) { return; }
 
+  $("#map-status").textContent = data.truncated
+    ? `Showing the latest ${data.points.length} locations. Filter to see older photos.`
+    : `${data.points.length} locations`;
   if (_markers) { _map.removeLayer(_markers); _markers = null; }
   _markers = L.markerClusterGroup
     ? L.markerClusterGroup({ chunkedLoading: true })

@@ -8,6 +8,7 @@ Chromium aren't available, like the other front-end tests.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -63,4 +64,4 @@ def test_ui_smoke_in_real_browser(indexed):
         thread.join(timeout=10)
     combined = result.stdout + result.stderr
     assert ", 0 failed" in result.stdout, combined
-    assert "0 passed" not in result.stdout, combined
+    assert re.search(r"^[1-9][0-9]* passed, 0 failed$", result.stdout, re.M), combined

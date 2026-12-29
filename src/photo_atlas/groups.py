@@ -220,6 +220,8 @@ def find_burst_groups(
     rows = conn.execute(
         f"SELECT {_LIST_COLUMNS}, p.phash AS phash FROM photos p "
         "WHERE p.phash IS NOT NULL AND p.taken_at IS NOT NULL AND p.hidden = 0 "
+        "AND COALESCE(p.taken_source,'') NOT IN ('folder','mtime') "
+        "AND NOT (COALESCE(p.taken_source,'')='filename' AND time(p.taken_at)='00:00:00') "
         "ORDER BY p.taken_at ASC, p.id ASC"
     ).fetchall()
 

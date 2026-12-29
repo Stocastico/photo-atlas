@@ -5,7 +5,7 @@ import { $, esc, toast } from "./util.js";
 
 // ---- duplicates / bursts --------------------------------------------------
 // The "remove set" for a group is every shot whose checkbox is ticked — the
-// cover (best of N) starts unticked, the rest ticked, but the user can override.
+// cover (best of N) starts unticked, the rest unticked, but the user can override.
 function dupSelectedIds(section) {
   return [...section.querySelectorAll("input[type=checkbox]:checked")]
     .map((c) => Number(c.dataset.id));
@@ -48,7 +48,7 @@ export async function renderDuplicates() {
   const summary = $("#dup-summary");
   if (summary) {
     summary.textContent = groups.length
-      ? `${groups.length} set${groups.length === 1 ? "" : "s"} · ${data.redundant} redundant shot${data.redundant === 1 ? "" : "s"}`
+      ? `${groups.length} set${groups.length === 1 ? "" : "s"} · ${data.redundant} other shot${data.redundant === 1 ? "" : "s"}`
       : "";
   }
 
@@ -58,11 +58,11 @@ export async function renderDuplicates() {
     const head = document.createElement("div");
     head.className = "trip-head";
     const h = document.createElement("h3");
-    h.textContent = `${g.count} near-identical shots`;
+    h.textContent = `${g.count} similar shots`;
     head.appendChild(h);
     const meta = document.createElement("span");
     meta.className = "trip-meta";
-    meta.textContent = "keep ★, remove the rest";
+    meta.textContent = "★ suggested cover";
     head.appendChild(meta);
     const hideBtn = document.createElement("button");
     hideBtn.className = "ghost";
@@ -85,9 +85,9 @@ export async function renderDuplicates() {
       const card = document.createElement("label");
       card.className = "dup-card" + (isCover ? " cover" : "");
       card.innerHTML = `
-        <input type="checkbox" data-id="${p.id}" ${isCover ? "" : "checked"}
+        <input type="checkbox" data-id="${p.id}"
           aria-label="Mark ${esc(p.filename)} for removal" />
-        ${isCover ? '<span class="dup-best" title="Best of the set — kept">★</span>' : ""}
+        ${isCover ? '<span class="dup-best" title="Suggested cover">★</span>' : ""}
         <img loading="lazy" decoding="async" src="/api/thumb/${p.id}" alt="${esc(p.filename)}" />`;
       // Clicking the thumbnail opens the lightbox; the checkbox handles selection.
       card.querySelector("img").onclick = (e) => { e.preventDefault(); openPhotoById(p.id); };

@@ -140,6 +140,12 @@ const ok = (cond, msg) => {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(200);
 
+  for (const width of [360, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      "no horizontal page overflow at " + width);
+  }
   ok(problems.length === 0, "no console/page/request errors: " + JSON.stringify(problems.slice(0, 8)));
   await browser.close();
   console.log(`${passed} passed, ${failed} failed`);
