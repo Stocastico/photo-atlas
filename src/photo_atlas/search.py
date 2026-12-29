@@ -35,6 +35,7 @@ from .groups import (  # noqa: F401
     _dominant_place,
     _haversine_km,
     _parse_taken_at,
+    burst_page,
     detect_trips,
     find_burst_groups,
     on_this_day,

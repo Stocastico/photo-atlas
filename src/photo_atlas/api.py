@@ -418,20 +418,17 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
         return {"count": len(trips), "trips": trips}
 
     @app.get("/api/duplicates")
-    def api_duplicates(conn: sqlite3.Connection = Depends(get_conn)):
-        # Near-duplicate / burst groups: runs of visually near-identical shots taken
-        # close together in time, each with a best-of-N cover. Derived on the fly
-        # from the stored perceptual hashes (no schema change beyond ``phash``), so
-        # it tracks re-indexing for free. The UI offers "keep the cover, hide/delete
-        # the rest" per group.
-        groups = search.find_burst_groups(
-            conn,
+    def api_duplicates(
+        limit: int | None = Query(None, ge=1, le=200),
+        offset: int = Query(0, ge=0),
+        conn: sqlite3.Connection = Depends(get_conn),
+    ):
+        return search.burst_page(
+            conn, limit=limit, offset=offset,
             max_distance=config.dup_max_distance,
             max_gap_seconds=config.dup_max_gap_seconds,
             min_group=config.dup_min_group,
         )
-        redundant = sum(g["count"] - 1 for g in groups)
-        return {"count": len(groups), "redundant": redundant, "groups": groups}
 
     @app.post("/api/photos/delete")
     def api_delete_photos(payload: DeleteRequest):
