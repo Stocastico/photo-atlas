@@ -37,6 +37,28 @@ def _config(args) -> AtlasConfig:
     return config.ensure_dirs()
 
 
+def _cmd_operations(args) -> int:
+    import sqlite3
+
+    from . import operations
+
+    config = _config(args)
+    try:
+        if args.operation == "doctor":
+            return operations.doctor(config, download=args.download)
+        if args.operation == "backup":
+            operations.backup(config, Path(args.dest).expanduser())
+            print("Verified catalog backup. Back up originals and trash separately.")
+        else:
+            count = operations.relocate(config, Path(args.old).expanduser(),
+                                        Path(args.new).expanduser(), apply=args.apply)
+            print(f"{count} paths verified. " + ("Updated." if args.apply else "Dry run."))
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _cmd_index(args) -> int:
     config = _config(args)
     root = Path(args.path).expanduser()
@@ -477,6 +499,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--home", help="Library directory (default: ~/.photo_atlas)")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    doctor = sub.add_parser("doctor", help="Check catalog and default models offline")
+    doctor.add_argument("--download", action="store_true", help="Fetch missing weights")
+    doctor.set_defaults(func=_cmd_operations, operation="doctor")
+    backup = sub.add_parser("backup", help="Save a verified catalog snapshot")
+    backup.add_argument("dest")
+    backup.set_defaults(func=_cmd_operations, operation="backup")
+    relocate = sub.add_parser("relocate", help="Verify and repoint a copied photo tree")
+    relocate.add_argument("old")
+    relocate.add_argument("new")
+    relocate.add_argument("--apply", action="store_true", help="Commit verified paths")
+    relocate.set_defaults(func=_cmd_operations, operation="relocate")
+
     p_index = sub.add_parser("index", help="Index a directory of photos")
     p_index.add_argument("path", help="Directory (or file) to index")
     p_index.add_argument("--faces", default="auto",
@@ -673,6 +707,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     from filelock import Timeout
 
+    from .operations import require_volume
+
+    if args.func in (_cmd_index, _cmd_prune, _cmd_restore, _cmd_serve):
+        try:
+            require_volume()
+        except (OSError, ValueError) as exc:
+            print(f"Storage check failed: {exc}", file=sys.stderr)
+            return 2
     try:
         return args.func(args)
     except Timeout:
