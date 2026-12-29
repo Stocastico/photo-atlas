@@ -48,7 +48,11 @@ def test_sweep_orphan_derivatives_removes_unreferenced_only(tmp_path):
     dead_preview.parent.mkdir(parents=True, exist_ok=True)
     dead_preview.write_bytes(b"x")
     stale_part = cfg.thumbs_dir / live_sha1[:2] / f"{live_sha1}_640.jpg.999.part"
+    import os
     stale_part.write_bytes(b"half")
+    os.utime(stale_part, (1000000000, 1000000000))
+    active = stale_part.with_name("active.part")
+    active.write_bytes(b"writing")
     dead_crop_dir = cfg.faces_dir / "9999"
     dead_crop_dir.mkdir(parents=True, exist_ok=True)
     (dead_crop_dir / "face_0.jpg").write_bytes(b"x")
@@ -59,7 +63,7 @@ def test_sweep_orphan_derivatives_removes_unreferenced_only(tmp_path):
     assert removed == 4
     assert not dead_thumb.exists()
     assert not dead_preview.exists()
-    assert not stale_part.exists()
+    assert not stale_part.exists() and active.exists()
     assert not dead_crop_dir.exists()
     # Everything the catalog still references survives.
     assert live_thumb.exists() and live_retina.exists() and live_preview.exists()

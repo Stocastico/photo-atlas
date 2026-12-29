@@ -209,7 +209,7 @@ def test_index_reports_failed_files_on_stderr(tmp_path, capsys):
     rc = cli.main(
         ["--home", str(tmp_path / "lib"), "index", str(pics), "--faces", "none", "--workers", "1"]
     )
-    assert rc == 0
+    assert rc == 1
     err = capsys.readouterr().err
     assert "failed" in err and "broken.jpg" in err
 

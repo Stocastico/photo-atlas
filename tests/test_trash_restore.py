@@ -101,3 +101,18 @@ def test_cli_restore_by_id_and_conflict_exit_code(tmp_path, capsys):
     Image.new("RGB", (8, 8)).save(photos / "a.jpg")
     assert cli.main(["--home", str(config.home), "restore", str(ids["a.jpg"])]) == 1
     assert "skipped 1" in capsys.readouterr().out
+
+
+def test_changed_and_missing_sources_keep_catalog_entries(tmp_path):
+    config, photos, ids = _library(tmp_path)
+    src = photos / "a.jpg"
+    replacement = b"x" * src.stat().st_size
+    src.write_bytes(replacement)
+    (photos / "b.jpg").unlink()
+    result = indexer.delete_photos(config, list(ids.values()))
+    assert result["failed"] == 2 and result["rows"] == 0
+    assert src.read_bytes() == replacement
+    assert _manifest(config) == []
+    conn = db.connect(config.db_path)
+    assert conn.execute("SELECT COUNT(*) FROM photos").fetchone()[0] == 2
+    conn.close()

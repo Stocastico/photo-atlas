@@ -115,6 +115,18 @@ CREATE TABLE IF NOT EXISTS face_negatives (
     UNIQUE(face_id, person_id)
 );
 
+CREATE TABLE IF NOT EXISTS source_times (
+    photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+    mtime_ns INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS invalidate_region_assignment
+AFTER UPDATE OF person_id ON faces
+WHEN OLD.person_id IS NOT NEW.person_id AND NEW.region_embedding IS NOT NULL
+BEGIN
+    INSERT INTO meta(key,value) VALUES ('face_regions_version','1')
+    ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1;
+END;
+
 CREATE INDEX IF NOT EXISTS idx_photos_taken   ON photos(taken_at);
 CREATE INDEX IF NOT EXISTS idx_photos_indexed ON photos(indexed_at);
 CREATE INDEX IF NOT EXISTS idx_photos_country ON photos(place_country);
@@ -680,16 +692,20 @@ def delete_saved_search(conn: sqlite3.Connection, search_id: int) -> bool:
 def replace_faces(conn: sqlite3.Connection, photo_id: int, faces: Iterable[dict]) -> None:
     """Replace all faces for a photo (used when re-indexing)."""
 
+    feedback = conn.execute(
+        "SELECT n.* FROM face_negatives n JOIN faces f ON f.id=n.face_id WHERE f.photo_id=?",
+        (photo_id,),
+    ).fetchall()
     conn.execute("DELETE FROM faces WHERE photo_id=?", (photo_id,))
     rows = list(faces)
     for f in rows:
         conn.execute(
-            "INSERT INTO faces (photo_id, person_id, cluster_id, bbox_x, bbox_y, "
+            "INSERT INTO faces (id, photo_id, person_id, cluster_id, bbox_x, bbox_y, "
             "bbox_w, bbox_h, dim, embedding, crop_path, confidence, "
             "region_embedding, region_dim, quality) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
-                photo_id,
+                f.get("id"), photo_id,
                 f.get("person_id"),
                 f.get("cluster_id"),
                 f.get("bbox_x"), f.get("bbox_y"), f.get("bbox_w"), f.get("bbox_h"),
@@ -702,6 +718,16 @@ def replace_faces(conn: sqlite3.Connection, photo_id: int, faces: Iterable[dict]
                 f.get("quality"),
             ),
         )
+    restored = {f.get("id") for f in rows}
+    for negative in feedback:
+        if negative["face_id"] in restored:
+            conn.execute(
+                "INSERT INTO face_negatives(face_id,person_id,created_at) VALUES (?,?,?)",
+                (negative["face_id"], negative["person_id"], negative["created_at"]),
+            )
+    if any(restored):
+        bump_meta(conn, "face_regions_version")
+        bump_meta(conn, "face_vectors_version")
     conn.execute("UPDATE photos SET face_count=? WHERE id=?", (len(rows), photo_id))
 
 

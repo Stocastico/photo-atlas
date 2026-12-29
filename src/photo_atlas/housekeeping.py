@@ -5,7 +5,10 @@ Split out of :mod:`photo_atlas.indexer` (which re-exports these names)."""
 from __future__ import annotations
 
 import json
+import os
 import sys
+import time
+import uuid
 from pathlib import Path, PureWindowsPath
 from typing import cast
 
@@ -21,9 +24,16 @@ from .faces import (
     knn_person_match,
 )
 from .fsutil import unlink_quietly
+from .maintenance import exclusive
+from .metadata import sha1_of
 
 
+@exclusive
 def sweep_orphan_derivatives(config: AtlasConfig) -> int:
+    return _sweep(config)
+
+
+def _sweep(config: AtlasConfig) -> int:
     """Delete derivative files no catalog row references; return how many were removed.
 
     Thumbnails and preview/retina variants are content-addressed by the source
@@ -54,9 +64,13 @@ def sweep_orphan_derivatives(config: AtlasConfig) -> int:
         for f in cache_dir.rglob("*"):
             if not f.is_file():
                 continue
-            # A leftover atomic-write temp is an orphan regardless of name.
+            # A preview request can still be writing a fresh temporary file.
             if f.name.endswith(".part"):
-                removed += unlink_quietly(f)
+                try:
+                    if time.time() - f.stat().st_mtime > 86400:
+                        removed += unlink_quietly(f)
+                except FileNotFoundError:
+                    pass
                 continue
             # Filenames are ``{sha1}.jpg`` or ``{sha1}_{size}.jpg``; pull the sha1.
             sha1 = f.name.split(".", 1)[0].split("_", 1)[0]
@@ -90,6 +104,7 @@ def volume_root(path: str) -> Path | None:
     return None
 
 
+@exclusive
 def prune_library(config: AtlasConfig, *, force: bool = False) -> dict[str, int]:
     """Reconcile the catalog with the filesystem (rows *and* derivative files).
 
@@ -121,7 +136,7 @@ def prune_library(config: AtlasConfig, *, force: bool = False) -> dict[str, int]
                 gone = []
             else:
                 roots = {r["id"]: volume_root(r["path"]) for r in missing}
-                unmounted = {root for root in set(roots.values()) if root and not root.exists()}
+                unmounted = {root for root in set(roots.values()) if root and not root.is_mount()}
                 gone = [r for r in missing if roots[r["id"]] not in unmounted]
             offline = len(missing) - len(gone)
             missing = gone
@@ -138,7 +153,7 @@ def prune_library(config: AtlasConfig, *, force: bool = False) -> dict[str, int]
         conn.close()
     # Now that dead rows are gone, reclaim any derivative files they (or a crash)
     # left without an owning row.
-    orphans = sweep_orphan_derivatives(config)
+    orphans = _sweep(config)
     return {"removed": removed, "kept": kept, "offline": offline, "orphans": orphans}
 
 
@@ -148,12 +163,15 @@ def _move_to_trash(config: AtlasConfig, photo_id: int, src: Path) -> None:
     import shutil
 
     config.trash_dir.mkdir(parents=True, exist_ok=True)
-    dest = config.trash_dir / f"{photo_id}_{src.name}"
-    shutil.move(str(src), dest)
+    dest = config.trash_dir / f"{photo_id}_{uuid.uuid4().hex}_{src.name}"
     with (config.trash_dir / "manifest.jsonl").open("a", encoding="utf-8") as fh:
         fh.write(json.dumps({"id": photo_id, "original": str(src), "trashed": dest.name}) + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    shutil.move(str(src), dest)
 
 
+@exclusive
 def empty_trash(config: AtlasConfig) -> int:
     """Permanently delete everything in the trash; returns the files removed."""
 
@@ -163,10 +181,12 @@ def empty_trash(config: AtlasConfig) -> int:
     for entry in config.trash_dir.iterdir():
         if entry.name != "manifest.jsonl" and entry.is_file() and unlink_quietly(entry):
             removed += 1
-    unlink_quietly(config.trash_dir / "manifest.jsonl")
+    if not any(p.name != "manifest.jsonl" for p in config.trash_dir.iterdir()):
+        unlink_quietly(config.trash_dir / "manifest.jsonl")
     return removed
 
 
+@exclusive
 def restore_trash(config: AtlasConfig, ids: list[int] | None = None) -> dict[str, int]:
     """Move trashed originals back to where they came from.
 
@@ -206,20 +226,26 @@ def restore_trash(config: AtlasConfig, ids: list[int] | None = None) -> dict[str
             shutil.move(str(trashed), original)
             result["restored"] += 1
     if kept:
-        manifest.write_text("".join(json.dumps(e) + "\n" for e in kept), encoding="utf-8")
+        tmp = manifest.with_suffix(".tmp")
+        with tmp.open("w", encoding="utf-8") as fh:
+            for entry in kept:
+                fh.write(json.dumps(entry) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        tmp.replace(manifest)
     else:
         manifest.unlink()
     return result
 
 
+@exclusive
 def delete_photos(config: AtlasConfig, ids: list[int]) -> dict[str, int]:
     """Delete photos from the catalog and move their source files to the trash.
 
     For each id this moves the source file into ``config.trash_dir`` (recoverable
     until ``empty-trash``; ``manifest.jsonl`` records the original path), removes the
-    photo's thumbnail and face-crop directory, then the catalog row (faces cascade); a
-    final sweep reclaims any remaining content-addressed derivatives (preview /
-    retina variants, video posters) the deleted rows owned. A photo whose file can't be
+    photo's thumbnail and face-crop directory, then the catalog row (faces cascade); prune
+    reclaims remaining derivatives. A photo whose file can't be
     moved (read-only disk, file in use) keeps its row. Returns
     ``{rows, files, failed, orphans}`` — rows removed from the catalog, source files
     moved to the trash, files that couldn't be moved, and orphaned derivatives swept.
@@ -235,19 +261,23 @@ def delete_photos(config: AtlasConfig, ids: list[int]) -> dict[str, int]:
         if clean:
             placeholders = ", ".join(["?"] * len(clean))
             rows = conn.execute(
-                f"SELECT id, path, thumb_path FROM photos WHERE id IN ({placeholders})",
+                f"SELECT id, path, sha1, thumb_path FROM photos WHERE id IN ({placeholders})",
                 clean,
             ).fetchall()
             for row in rows:
                 src = Path(row["path"]) if row["path"] else None
-                if src is not None and src.exists():
-                    try:
-                        _move_to_trash(config, row["id"], src)
-                        files_removed += 1
-                    except OSError as exc:  # surface, don't crash the whole batch
-                        print(f"warning: could not trash {src}: {exc}", file=sys.stderr)
-                        failed.add(row["id"])
-                        continue
+                try:
+                    if not src or src.is_symlink() or not src.is_file() or not row["sha1"]:
+                        raise OSError("missing or unverifiable source")
+                    before = src.stat()
+                    if sha1_of(src) != row["sha1"] or src.stat().st_mtime_ns != before.st_mtime_ns:
+                        raise OSError("original changed since indexing")
+                    _move_to_trash(config, row["id"], src)
+                    files_removed += 1
+                except OSError as exc:
+                    print(f"warning: could not trash {src}: {exc}", file=sys.stderr)
+                    failed.add(row["id"])
+                    continue
                 if row["thumb_path"]:
                     unlink_quietly(Path(row["thumb_path"]))
                 crop_dir = config.faces_dir / str(row["id"])
@@ -256,7 +286,7 @@ def delete_photos(config: AtlasConfig, ids: list[int]) -> dict[str, int]:
         removed = db.delete_photos(conn, [i for i in clean if i not in failed])
     finally:
         conn.close()
-    orphans = sweep_orphan_derivatives(config)
+    orphans = 0  # Global reclamation belongs to explicit maintenance.
     return {"rows": removed, "files": files_removed, "failed": len(failed), "orphans": orphans}
 
 

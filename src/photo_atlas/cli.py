@@ -96,6 +96,8 @@ def _cmd_index(args) -> int:
         print(f"Full list of {len(stats.error_log)} error(s): {log}", file=sys.stderr)
     if stats.faces:
         print("Tip: run `photo-atlas cluster` then name people in the web UI.")
+    if stats.failed:
+        return 1
     if getattr(args, "prune", False):
         _prune_and_report(config)
     return 0
@@ -669,7 +671,13 @@ def main(argv: list[str] | None = None) -> int:
     _configure_streams()
     parser = build_parser()
     args = parser.parse_args(argv)
-    return args.func(args)
+    from filelock import Timeout
+
+    try:
+        return args.func(args)
+    except Timeout:
+        print("Library maintenance in progress. Try again later.", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
