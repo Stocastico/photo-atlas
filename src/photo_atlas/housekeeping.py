@@ -260,18 +260,40 @@ def delete_photos(config: AtlasConfig, ids: list[int]) -> dict[str, int]:
     return {"rows": removed, "files": files_removed, "failed": len(failed), "orphans": orphans}
 
 
+def _copy_export(src: Path, target: Path, photo_id: int) -> None:
+    """Reserve each name atomically, including when two exports race."""
+    import shutil
+
+    with src.open("rb") as source:
+        candidate = target
+        attempt = 0
+        while True:
+            try:
+                output = candidate.open("xb")
+                break
+            except FileExistsError:
+                attempt += 1
+                suffix = f"_{photo_id}" if attempt == 1 else f"_{photo_id}_{attempt}"
+                candidate = target.with_name(f"{target.stem}{suffix}{target.suffix}")
+        try:
+            with output:
+                shutil.copyfileobj(source, output)
+            shutil.copystat(src, candidate)
+        except OSError:
+            unlink_quietly(candidate)
+            raise
+
+
 def export_photos(config: AtlasConfig, ids: list[int], dest: Path | str) -> dict[str, int]:
     """Copy the chosen photos' original files into ``dest``; never moves them.
 
     A multi-select bulk action: pull a filtered/selected set out of the library as
-    plain files. Originals are copied (with metadata, ``copy2``), so the catalog is
+    plain files. Originals are copied (with metadata), so the catalog is
     untouched. A row whose source file is gone — or an unknown id — counts toward
     ``missing``. Basename collisions (two photos sharing a filename from different
     folders) are disambiguated with an id suffix rather than clobbering. Returns
     ``{requested, copied, missing}``.
     """
-
-    import shutil
 
     dest = Path(dest).expanduser()
     clean = [int(i) for i in ids]
@@ -300,10 +322,8 @@ def export_photos(config: AtlasConfig, ids: list[int], dest: Path | str) -> dict
                 missing += 1
                 continue
             target = dest / (row["filename"] or src.name)
-            if target.exists():  # don't clobber a same-named file from another folder
-                target = dest / f"{src.stem}_{i}{src.suffix}"
             try:
-                shutil.copy2(src, target)
+                _copy_export(src, target, i)
                 copied += 1
             except OSError as exc:
                 print(f"warning: could not export {src}: {exc}", file=sys.stderr)
