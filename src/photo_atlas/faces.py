@@ -678,21 +678,39 @@ def cluster_embeddings(
 
     import math  # noqa: PLC0415
 
-    from sklearn.cluster import DBSCAN  # noqa: PLC0415
+    from sklearn.neighbors import BallTree
 
-    matrix = np.vstack([l2_normalize(e) for e in embeddings]).astype(np.float32)
-    # On L2-normalised vectors cosine distance is monotonic in Euclidean distance:
-    #   ||a - b||^2 = 2 - 2*cos(a, b)  =>  ||a - b|| = sqrt(2 * cosine_distance).
-    # Clustering with a tree-based Euclidean metric therefore yields the *same*
-    # neighbour graph (and thus the same DBSCAN partition) as a precomputed cosine
-    # matrix, but without materialising that dense n*n matrix — which is ~13 GB at
-    # 40k faces and OOMs. Memory drops from O(n^2) to O(n*d).
-    eps_euclid = math.sqrt(max(0.0, 2.0 * eps))
-    labels = DBSCAN(
-        eps=eps_euclid, min_samples=min_samples,
-        metric="euclidean", algorithm="ball_tree",
-    ).fit_predict(matrix)
-    return [int(x) for x in labels]
+    if min_samples < 1 or eps <= 0:
+        raise ValueError("DBSCAN requires positive eps and min_samples")
+    # For normalized vectors, squared Euclidean distance equals twice cosine
+    # distance. Query one neighborhood at a time: sklearn's bulk DBSCAN retains
+    # all neighborhoods, which can still be quadratic on dense collections.
+    radius = math.sqrt(2.0 * eps)
+    matrix = np.empty((len(embeddings), embeddings[0].size), dtype=np.float64)
+    for i, vector in enumerate(embeddings):
+        matrix[i] = l2_normalize(vector)
+    tree = BallTree(matrix)
+    labels = np.full(len(matrix), -1, dtype=np.int64)
+    visited = np.zeros(len(matrix), dtype=bool)
+    cluster = 0
+    for seed in range(len(matrix)):
+        if visited[seed]:
+            continue
+        pending = [seed]
+        while pending:
+            point = pending.pop()
+            visited[point] = True
+            neighbors = tree.query_radius(matrix[point:point + 1], r=radius)[0]
+            if len(neighbors) < min_samples:
+                continue
+            # A previously visited noise point may become a border point. Mark
+            # on discovery so a core point is never queued twice.
+            fresh = neighbors[labels[neighbors] < 0]
+            labels[fresh] = cluster
+            pending.extend(fresh[~visited[fresh]].tolist())
+        if labels[seed] >= 0:
+            cluster += 1
+    return labels.tolist()
 
 
 @dataclass

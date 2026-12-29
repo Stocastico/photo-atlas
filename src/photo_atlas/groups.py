@@ -49,7 +49,9 @@ def _parse_taken_at(value: str | None) -> _dt.datetime | None:
     if not value:
         return None
     try:
-        return _dt.datetime.fromisoformat(value)
+        # Albums use local capture time, matching the stored chronological order.
+        # EXIF often has no offset while video and mtime dates may include one.
+        return _dt.datetime.fromisoformat(value).replace(tzinfo=None)
     except ValueError:  # pragma: no cover - defensive against odd stored values
         return None
 
@@ -177,7 +179,7 @@ def phash_distance(a: str | None, b: str | None) -> int:
 
     if not a or not b:
         return 64
-    return int(bin(int(a, 16) ^ int(b, 16)).count("1"))
+    return (int(a, 16) ^ int(b, 16)).bit_count()
 
 
 def _cover_score(row: dict) -> tuple[int, int, int]:
@@ -223,10 +225,10 @@ def find_burst_groups(
         "AND COALESCE(p.taken_source,'') NOT IN ('folder','mtime') "
         "AND NOT (COALESCE(p.taken_source,'')='filename' AND time(p.taken_at)='00:00:00') "
         "ORDER BY p.taken_at ASC, p.id ASC"
-    ).fetchall()
+    )
 
     photos: dict[int, dict] = {}
-    phashes: dict[int, str] = {}
+    latest: dict[int, int] = {}
     parent: dict[int, int] = {}
 
     def find(x: int) -> int:
@@ -242,23 +244,33 @@ def find_burst_groups(
         if ra != rb:
             parent[rb] = ra
 
-    window: deque[tuple[int, _dt.datetime]] = deque()
+    window: deque[tuple[int, int, _dt.datetime]] = deque()
     for raw in rows:
         row = dict(raw)
-        phash = row.pop("phash")
+        try:
+            phash = int(row.pop("phash"), 16)
+        except ValueError:
+            continue
         pid = int(row["id"])
         dt = _parse_taken_at(row.get("taken_at"))
         photos[pid] = row
         parent[pid] = pid
         if dt is None:  # malformed timestamp: keep as a singleton, never groups
             continue
-        while window and (dt - window[0][1]).total_seconds() > max_gap_seconds:
-            window.popleft()
-        for prev_id, _prev_dt in window:
-            if phash_distance(phash, phashes[prev_id]) <= max_distance:
-                union(pid, prev_id)
-        phashes[pid] = phash
-        window.append((pid, dt))
+        while window and (dt - window[0][2]).total_seconds() > max_gap_seconds:
+            old_id, old_hash, _ = window.popleft()
+            if latest.get(old_hash) == old_id:
+                del latest[old_hash]
+        # All active copies of one hash are already connected. Their most
+        # recent occurrence suffices, even as the oldest copies expire.
+        if phash in latest and max_distance >= 0:
+            union(latest[phash], pid)
+        else:
+            for other_hash, prev_id in latest.items():
+                if (phash ^ other_hash).bit_count() <= max_distance:
+                    union(prev_id, pid)
+        latest[phash] = pid
+        window.append((pid, phash, dt))
 
     components: dict[int, list[int]] = {}
     for pid in parent:

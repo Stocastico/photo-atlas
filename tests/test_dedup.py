@@ -334,3 +334,21 @@ def test_synthetic_timestamps_are_not_bursts(tmp_path):
                     taken_source=source)
     assert search.find_burst_groups(conn) == []
     conn.close()
+
+
+def test_equal_hash_representative_survives_expiry(tmp_path):
+    conn = db.connect(tmp_path / "s.db")
+    for i, (second, bits) in enumerate([(0, 0), (7, 0), (12, 1), (30, 0)]):
+        _insert(conn, f"/{i}.jpg", f"2020-03-10T12:00:{second:02d}", f"{bits:016x}")
+    groups = search.find_burst_groups(conn)
+    assert [g["count"] for g in groups] == [3]
+    conn.close()
+
+
+def test_mixed_camera_and_video_offsets_do_not_break_groups(tmp_path):
+    conn = db.connect(tmp_path / "s.db")
+    _insert(conn, "/1.jpg", "2021-01-01T10:00:00", "0" * 16)
+    _insert(conn, "/2.jpg", "2021-01-01T10:00:05+01:00", "0" * 16)
+    assert search.find_burst_groups(conn)[0]["count"] == 2
+    assert search.detect_trips(conn, min_photos=2)[0]["count"] == 2
+    conn.close()
