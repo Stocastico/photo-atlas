@@ -127,14 +127,21 @@ const ok = (cond, msg) => {
   await page.waitForSelector("#lb-boxes .fbox", { state: "attached", timeout: 5000 });
   const nItems = await page.locator("#lb-faces .face-item").count();
   ok((await page.locator("#lb-boxes .fbox").count()) === nItems, "one face box per listed face");
+  // Observe the actual CSS transition rather than sampling its first frame.
+  const waitForBoxes = visible => page.waitForFunction(expected => {
+    const boxes = [...document.querySelectorAll("#lb-boxes .fbox")];
+    return boxes.length && boxes.every(box =>
+      Number(getComputedStyle(box).opacity) === (expected ? 1 : 0));
+  }, visible, { timeout: 5000 });
   await page.hover(".lb-img");
-  ok((await page.locator("#lb-boxes .fbox").first().evaluate((e) => +getComputedStyle(e).opacity)) > 0.5,
-    "face boxes appear on hover");
-  // B / the toolbar button pins the boxes visible without hovering.
+  await waitForBoxes(true);
+  ok(await page.locator(".lb-img:hover").count() === 1, "face boxes appear on hover");
+  // Check that the hover state has actually ended before testing the shortcut.
   await page.mouse.move(5, 5);
+  await waitForBoxes(false);
   await page.keyboard.press("b");
-  ok((await page.locator("#lb-boxes .fbox").first().evaluate((e) => +getComputedStyle(e).opacity)) > 0.5,
-    "B pins face boxes on");
+  await waitForBoxes(true);
+  ok(await page.locator(".boxes-always .fbox").count() === nItems, "B pins face boxes on");
   ok((await page.getAttribute("#lb-boxes-toggle", "aria-pressed")) === "true", "boxes toggle reflects state");
   await page.keyboard.press("b");
   await page.keyboard.press("Escape");
