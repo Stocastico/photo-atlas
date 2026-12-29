@@ -211,7 +211,7 @@ def _cmd_recognize(args) -> int:
               "confidence: check them in the web UI (Name faces → Review guesses).")
     if r["skipped_dim"]:
         print(f"Skipped {r['skipped_dim']} face(s) from a different face model "
-              "(re-index them with --recompute --accept-model-change).")
+              "(rebuild with a separate --home to avoid mixing face models).")
     return 0
 
 
@@ -416,17 +416,30 @@ def _cmd_export_labels(args) -> int:
 def _cmd_demo(args) -> int:
     from .demo import generate
 
+    # Never stamp a real catalog with synthetic vectors. Even a fresh default
+    # library must stay available for the user's first import after the demo.
+    if not args.home:
+        args.home = str(AtlasConfig().home / "demo-library")
     config = _config(args)
     dest = Path(args.dest).expanduser() if args.dest else config.home / "demo_photos"
+    if config.db_path.exists() or (dest.exists() and (not dest.is_dir() or any(dest.iterdir()))):
+        print("Demo needs a fresh --home and an empty destination. "
+              f'To open an existing demo, run photo-atlas --home "{config.home}" serve.',
+              file=sys.stderr)
+        return 2
     print(f"Generating {args.count} demo photos in {dest} ...")
-    generate(dest, count=args.count)
+    try:
+        generate(dest, count=args.count)
+    except OSError as exc:
+        print(f"Could not create demo: {exc}", file=sys.stderr)
+        return 1
     stats = index_path(config, dest, backend_name="synthetic", geocode=True)
     cluster = cluster_library(config)
     print(
         f"Indexed {stats.indexed} photos, {stats.faces} faces, "
         f"{cluster['clusters']} face groups to name."
     )
-    print("Now run `photo-atlas serve` and open http://127.0.0.1:8000")
+    print(f'Now run photo-atlas --home "{config.home}" serve and open http://127.0.0.1:8000')
     return 0
 
 
@@ -532,8 +545,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_index.add_argument(
         "--accept-model-change", action="store_true",
-        help="Allow switching the catalog's recorded face/embedding model "
-             "(use when deliberately rebuilding everything with the new model)",
+        help="Allow changing the recorded face model on a catalog without faces",
     )
     p_index.add_argument(
         "--workers", type=int, default=None,
@@ -632,8 +644,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_embed.add_argument(
         "--accept-model-change", action="store_true",
-        help="Allow switching the catalog's recorded face/embedding model "
-             "(use when deliberately rebuilding everything with the new model)",
+        help="With --recompute, switch the semantic model after a full rebuild",
     )
     p_embed.set_defaults(func=_cmd_embed)
 

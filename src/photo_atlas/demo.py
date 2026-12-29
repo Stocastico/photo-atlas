@@ -128,7 +128,8 @@ def generate(dest: Path, count: int = 24, seed: int = 7) -> list[Path]:
         exif = _build_exif(when, jitter_lat, jitter_lon)
 
         path = dest / f"{when:%Y%m%d}_{i:03d}_{kind}.jpg"
-        img.save(path, "JPEG", quality=90, exif=exif)
+        with path.open("xb") as output:
+            img.save(output, "JPEG", quality=90, exif=exif)
         written.append(path)
 
     return written
