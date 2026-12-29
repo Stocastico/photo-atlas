@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 // Per-photo favourite star.
 import { api } from "./api.js";
 import { state } from "./state.js";
@@ -10,9 +11,9 @@ import { refresh } from "./views.js";
 function paintStar(btn, fav) {
   btn.classList.toggle("on", !!fav);
   btn.textContent = fav ? "★" : "☆";
-  btn.title = "Toggle favorite";
+  btn.title = tr("Toggle favorite");
   btn.setAttribute("aria-pressed", fav ? "true" : "false");
-  btn.setAttribute("aria-label", fav ? "Remove from favorites" : "Add to favorites");
+  btn.setAttribute("aria-label", fav ? tr("Remove from favorites") : tr("Add to favorites"));
 }
 
 export function makeStar(photo, { inline = false } = {}) {

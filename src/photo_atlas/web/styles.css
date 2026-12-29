@@ -361,3 +361,14 @@ button.select-check { padding: 0; cursor: pointer; }
   .lb-tools { top: 8px; left: 10px; }
   .lb-nav { top: 35%; }
 }
+.comparison { width: 94vw; max-height: 92dvh; padding: 14px; border-radius: 12px;
+              background: var(--panel); color: var(--text); border: 1px solid var(--border); }
+.comparison::backdrop { background: rgb(0 0 0 / 80%); }
+.comparison > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.comparison select { margin: 12px 0; width: 100%; padding: 8px; }
+.comparison img { width: 100%; height: 62dvh; object-fit: contain; background: black; }
+.comparison p { margin: 6px 0; font-size: 13px; }
+@media (max-width: 640px) {
+  .comparison > div { grid-template-columns: minmax(0, 1fr); }
+  .comparison img { height: 27dvh; }
+}

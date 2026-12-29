@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 // Search box modes: substring filter vs natural-language semantic.
 import { state } from "./state.js";
 import { $ } from "./util.js";
@@ -12,8 +13,8 @@ export function applySearchMode() {
   const btn = $("#search-mode");
   const semantic = state.searchMode === "semantic";
   if (input) input.placeholder = semantic
-    ? "Describe a photo… (e.g. kids on the beach)"
-    : "Search name, place, camera…";
+    ? tr("Describe a photo… (e.g. kids on the beach)")
+    : tr("Search name, place, camera…");
   if (btn) {
     btn.classList.toggle("active", semantic);
     btn.setAttribute("aria-pressed", semantic ? "true" : "false");

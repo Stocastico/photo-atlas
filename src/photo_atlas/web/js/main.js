@@ -1,3 +1,4 @@
+import { setupLanguage } from "./language.js";
 // Entry point: event wiring and initial load.
 import { api } from "./api.js";
 import { setupRecognize } from "./clusters.js";
@@ -10,6 +11,7 @@ import { $ } from "./util.js";
 import { refresh, setView } from "./views.js";
 
 // ---- wiring ---------------------------------------------------------------
+setupLanguage();
 const _tabs = [...document.querySelectorAll(".tab")];
 _tabs.forEach((t) => (t.onclick = () => setView(t.dataset.view)));
 // Arrow/Home/End move focus across the tablist (WAI-ARIA tabs keyboard model).
