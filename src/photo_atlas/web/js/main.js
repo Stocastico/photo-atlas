@@ -151,3 +151,9 @@ window.addEventListener("popstate", () => {
 // Initial load: hydrate from any querystring (shared/bookmarked link).
 applyQuery();
 setView(state.view);
+
+$("#filter-toggle").onclick = (event) => {
+  const expanded = $("#sidebar").classList.toggle("expanded");
+  event.currentTarget.setAttribute("aria-expanded", String(expanded));
+  relayout();
+};

@@ -469,7 +469,9 @@ def create_app(config: AtlasConfig | None = None, *, allow_any_host: bool = Fals
         conn: sqlite3.Connection = Depends(get_conn),
         filters: dict = Depends(common_filters),
     ):
-        return {"points": search.map_points(conn, filters, limit=config.map_point_limit)}
+        limit = config.map_point_limit
+        points = search.map_points(conn, filters, limit=limit + 1)
+        return {"points": points[:limit], "truncated": len(points) > limit}
 
     @app.get("/api/photos/{photo_id}")
     def api_photo(photo_id: int, conn: sqlite3.Connection = Depends(get_conn)):

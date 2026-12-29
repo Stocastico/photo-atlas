@@ -25,8 +25,9 @@ function photoCard(p, index) {
       srcset="/api/thumb/${p.id} 320w, /api/thumb/${p.id}?size=640 640w"
       sizes="${Math.ceil(state.rowHeight * 1.6)}px"
       alt="${esc(p.filename)}" />
-    <span class="select-check" role="checkbox" aria-label="Select ${esc(p.filename)}"
-      aria-checked="${state.selected.has(p.id)}">✓</span>
+    <button class="card-open" aria-label="Open ${esc(p.filename)}"></button>
+    <button class="select-check" role="checkbox" aria-label="Select ${esc(p.filename)}"
+      aria-checked="${state.selected.has(p.id)}">✓</button>
     ${p.is_video ? `<span class="badge video-badge" aria-label="Video">▶</span>` : ""}`;
   const img = card.querySelector("img");
   if (img) {
@@ -35,14 +36,8 @@ function photoCard(p, index) {
     img.onerror = done;
     if (img.complete) done();
   }
-  card.setAttribute("role", "button");
-  card.setAttribute("tabindex", "0");
-  card.setAttribute("aria-label", `Open ${p.filename}`);
-  const activate = (e) => state.selected.size ? toggleSelect(index, e.shiftKey) : openLightbox(index);
-  card.onclick = activate;
-  card.onkeydown = (e) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activate(e); }
-  };
+  card.querySelector(".card-open").onclick = (e) =>
+    state.selected.size ? toggleSelect(index, e.shiftKey) : openLightbox(index);
   const check = card.querySelector(".select-check");
   if (check) check.onclick = (e) => { e.stopPropagation(); toggleSelect(index, e.shiftKey); };
   card.appendChild(makeStar(p)); // favourite toggle overlay
@@ -247,11 +242,16 @@ export function relayout() {
   renderWindow();
 }
 
+let currentRequest;
 export async function renderPhotos(reset = true) {
-  if (state.loading) return;
+  if (!reset && state.loading) return;
+  if (reset) currentRequest?.abort();
+  const request = new AbortController();
+  currentRequest = request;
   state.loading = true;
   if (reset) {
     state.offset = 0;
+    state.total = 0;
     state.photos = [];
     clearGrid();
   }
@@ -259,8 +259,11 @@ export async function renderPhotos(reset = true) {
 
   let data;
   try {
-    data = await api(photosRequestURL(state.offset));
+    data = await api(photosRequestURL(state.offset), { signal: request.signal });
+    if (request !== currentRequest) return;
+    if (!Array.isArray(data?.photos)) throw new Error("Invalid page");
   } catch (e) {
+    if (request !== currentRequest) return;
     $("#grid-loading").textContent = "Could not load photos.";
     state.loading = false;
     return;
@@ -270,6 +273,7 @@ export async function renderPhotos(reset = true) {
   // Only the first page carries a total (later pages send null to skip the
   // server-side COUNT); keep the previously known total across those pages.
   if (data.total != null) state.total = data.total;
+  if (!data.photos.length) state.total = state.photos.length;
   state.offset += data.photos.length;
 
   $("#result-count").textContent = `${state.total} result${state.total === 1 ? "" : "s"}`;

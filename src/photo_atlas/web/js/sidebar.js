@@ -8,8 +8,11 @@ import { $, toast } from "./util.js";
 import { refresh, setView } from "./views.js";
 
 
+let generation = 0;
 export async function renderSidebar() {
+  const request = ++generation;
   const f = await fetchFacets(filterParams().toString());
+  if (request !== generation || !f) return;
   state.facetData = f;
   const side = $("#sidebar");
   side.innerHTML = "";

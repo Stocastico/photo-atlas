@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark light" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234c8dff'/%3E%3Ccircle cx='16' cy='16' r='8' fill='white'/%3E%3C/svg%3E">
   <title>Photo Atlas</title>
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css" />
   <link rel="stylesheet" href="/static/vendor/leaflet/MarkerCluster.css" />
@@ -14,6 +15,7 @@
   <a class="skip-link" href="#main">Skip to content</a>
   <header>
     <h1>Photo<span class="dot">·</span>Atlas</h1>
+    <button class="ghost" id="filter-toggle" aria-expanded="false" aria-controls="sidebar">Filters</button>
     <div class="tabbar" role="tablist" aria-label="Views">
       <button class="tab active" id="tab-photos" role="tab" aria-selected="true"
         aria-controls="view-photos" data-view="photos">Photos</button>
@@ -113,15 +115,19 @@ photo-atlas serve              # browse, filter, and name people</code></pre>
           <h2 style="margin:0">Duplicates &amp; bursts</h2>
           <span id="dup-summary" class="trip-meta" aria-live="polite"></span>
         </div>
-        <p class="tagline">Near-identical shots taken moments apart. The ★ best of each set is
-          pre-kept; the rest are selected for removal. <strong>Hide</strong> is reversible;
-          <strong>Delete</strong> permanently removes the files from disk.</p>
+        <p class="tagline">Similar photos can be different shots. Compare them before selecting any.
+          The star suggests a cover. Hide is reversible. Delete moves originals to the
+          Photo Atlas trash and removes their catalog entries.</p>
         <div id="duplicates"></div>
         <div id="duplicates-empty" class="empty" style="display:none">No near-duplicates found. If this
           library was indexed before duplicate detection, run <code>photo-atlas dedup</code> first.</div>
       </div>
 
       <div id="view-map" role="tabpanel" aria-labelledby="tab-map" style="display:none">
+        <div class="toolbar">
+          <label><input id="map-online" type="checkbox"> Load OpenStreetMap tiles online</label>
+          <span id="map-status" role="status"></span>
+        </div>
         <div id="map"></div>
         <div id="map-empty" class="empty" style="display:none">No geotagged photos match these filters.</div>
       </div>

@@ -201,6 +201,7 @@ def test_map_endpoint_caps_at_configured_limit(indexed):
     client = TestClient(create_app(indexed))
     data = client.get("/api/map").json()
     assert len(data["points"]) == 5  # the 20 geotagged demo photos are capped
+    assert data["truncated"]
 
 
 # -- validation / mutation error branches ----------------------------------
