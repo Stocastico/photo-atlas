@@ -40,14 +40,15 @@ with a tree-based metric that never materialises the full matrix:
 
 ```python
 eps_euclid = math.sqrt(2.0 * eps)        # eps is the cosine epsilon
-labels = DBSCAN(eps=eps_euclid, min_samples=min_samples,
-                metric="euclidean", algorithm="ball_tree").fit_predict(matrix)
+tree = BallTree(matrix)
+neighbors = tree.query_radius(matrix[i:i+1], r=eps_euclid)[0]
 ```
 
-Memory drops from `O(n²)` to `O(n·128)` (~20 MB at 40k) and DBSCAN's ball-tree
-neighbour queries are far faster than a 40k×40k scan. For very large sets,
-`HDBSCAN` or a blocked/incremental clustering is the next step, but the metric
-swap alone removes the OOM.
+The implementation expands DBSCAN clusters one point at a time. This keeps
+the tree and vector storage proportional to the number of faces times the
+embedding dimension, plus a linear queue, labels and one neighborhood.
+Dense neighborhoods can still take quadratic time. A face initially labeled
+as noise can become a border point when reached from a later core point.
 
 ---
 

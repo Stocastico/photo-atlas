@@ -273,3 +273,16 @@ def test_synthetic_backend_detects_faces_in_heic(tmp_path):
     backend = faces.SyntheticFaceBackend()
     total = sum(len(backend.detect(p)) for p in heics)
     assert total > 0
+
+
+def test_streaming_dbscan_matches_sklearn_on_border_points_and_noise():
+    from sklearn.cluster import DBSCAN
+
+    rng = np.random.default_rng(42)
+    for count in (12, 100):
+        vectors = [faces.l2_normalize(rng.normal(size=3)) for _ in range(count)]
+        for minimum in (1, 3, 6):
+            expected = DBSCAN(eps=np.sqrt(0.30), algorithm="ball_tree",
+                              min_samples=minimum).fit_predict(vectors)
+            actual = faces.cluster_embeddings(vectors, eps=0.15, min_samples=minimum)
+            assert actual == expected.tolist()
